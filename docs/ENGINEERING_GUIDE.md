@@ -50,7 +50,7 @@ The compatibility goal is not merely "sound like CamelCrusher." It is "match eno
 
 - Package workspace:
   - `README.md`
-  - `AGENTS.md`
+  - `CLAUDE.md`
   - `docs/CURRENT_HANDOFF.md`
   - `docs/LEARNINGS.md`
   - `docs/ENGINEERING_GUIDE.md`
