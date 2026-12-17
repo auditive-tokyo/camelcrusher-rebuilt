@@ -149,6 +149,72 @@ void checkFilter() {
   CC_CHECK(peakMagnitude(std::vector<float>(left.end() - 480, left.end())) < 1.5F);
 }
 
+void checkCompressor() {
+  using camelcrusher_recalled::crusherCompressorCurveGain;
+  using camelcrusher_recalled::CrusherCompressor;
+
+  // Static curve: unity up to the 0.31 knee, full scale lands on 1.0.
+  CC_CHECK(nearlyEqual(crusherCompressorCurveGain(0.2F, 10.0F), 1.0F));
+  CC_CHECK(nearlyEqual(crusherCompressorCurveGain(10.0F, 10.0F) * 10.0F, 1.0F, 0.00001F));
+  CC_CHECK(nearlyEqual(crusherCompressorCurveGain(1.0F, 10.0F), 0.405F, 0.001F));
+  // Far above full scale the parabola folds back to a negative gain.
+  CC_CHECK(nearlyEqual(crusherCompressorCurveGain(2.0F, 1.0F) * 2.0F, -0.449F, 0.001F));
+
+  constexpr double sample_rate = 48000.0;
+  const auto run = [&](CrusherCompressor& compressor, std::vector<float>& left,
+                       std::vector<float>& right, const float amount, const bool phat) {
+    for (std::size_t start = 0; start < left.size(); start += 64) {
+      compressor.process(std::span<float>(left).subspan(start, 64),
+                         std::span<float>(right).subspan(start, 64), amount, phat);
+    }
+  };
+
+  // Phat: reacts on the first frame. Amount 0.9 = input gain 10, so a 0.1
+  // input sits at 0.405 straight away. The first slice only sets the amount.
+  CrusherCompressor phat;
+  phat.prepare(sample_rate);
+  std::vector<float> warm_left(64, 0.0F);
+  std::vector<float> warm_right(64, 0.0F);
+  run(phat, warm_left, warm_right, 0.9F, true);
+  std::vector<float> dc_left(640, 0.1F);
+  std::vector<float> dc_right(640, 0.1F);
+  run(phat, dc_left, dc_right, 0.9F, true);
+  CC_CHECK(nearlyEqual(dc_left[0], 0.405F, 0.001F));
+  CC_CHECK(nearlyEqual(dc_right[639], 0.405F, 0.001F));
+
+  // Without Phat the detector rises over 30 ms: the onset passes at the full
+  // input gain, then the level settles onto the same curve.
+  CrusherCompressor smooth;
+  smooth.prepare(sample_rate);
+  std::vector<float> warm2_left(64, 0.0F);
+  std::vector<float> warm2_right(64, 0.0F);
+  run(smooth, warm2_left, warm2_right, 0.9F, false);
+  std::vector<float> step_left(640, 0.1F);
+  std::vector<float> step_right(640, 0.1F);
+  run(smooth, step_left, step_right, 0.9F, false);
+  CC_CHECK(nearlyEqual(step_left[0], 1.0F, 0.0001F));
+  CC_CHECK(nearlyEqual(step_left[639], 0.405F, 0.002F));
+
+  // The curve asks for more than unity below full scale at amount 0, but
+  // the gain is never raised above 1, so the signal passes unchanged.
+  CrusherCompressor unity;
+  unity.prepare(sample_rate);
+  std::vector<float> half_left(64, 0.5F);
+  std::vector<float> half_right(64, 0.5F);
+  run(unity, half_left, half_right, 0.0F, true);
+  CC_CHECK(nearlyEqual(half_left[63], 0.5F));
+
+  // The input gain follows the amount of the previous call.
+  CrusherCompressor lagging;
+  lagging.prepare(sample_rate);
+  std::vector<float> quiet_left(64, 0.01F);
+  std::vector<float> quiet_right(64, 0.01F);
+  run(lagging, quiet_left, quiet_right, 0.5F, true);
+  CC_CHECK(nearlyEqual(quiet_left[0], 0.01F));
+  run(lagging, quiet_left, quiet_right, 0.5F, true);
+  CC_CHECK(nearlyEqual(quiet_left[0], 0.02F));
+}
+
 void checkOutputStage() {
   // Every output sample is hard clipped to +-0.9999.
   ModernPluginState loud = makeDefaultModernPluginState();
@@ -226,6 +292,7 @@ int main() {
 
   checkCurves();
   checkFilter();
+  checkCompressor();
   checkOutputStage();
 
   ModernProcessor processor;
@@ -344,12 +411,23 @@ int main() {
     phat_right[index] = smooth_right[index];
   }
 
+  // The compressor's input gain follows the amount of the previous slice, so
+  // let one slice of silence through first.
+  const auto warm_up = [&processor](const ModernPluginState& state) {
+    std::vector<float> silence_left(64, 0.0F);
+    std::vector<float> silence_right(64, 0.0F);
+    processor.processBlock(ModernAudioBlock{.left = silence_left, .right = silence_right},
+                           state);
+  };
+
+  warm_up(smooth_compressor_state);
   processor.processBlock(ModernAudioBlock{
                              .left = smooth_left,
                              .right = smooth_right,
                          },
                          smooth_compressor_state);
   processor.reset();
+  warm_up(phat_compressor_state);
   processor.processBlock(ModernAudioBlock{
                              .left = phat_left,
                              .right = phat_right,

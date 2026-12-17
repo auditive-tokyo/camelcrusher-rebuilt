@@ -6,9 +6,6 @@
 namespace camelcrusher_recalled {
 namespace {
 
-constexpr float kPi = 3.14159265358979323846F;
-constexpr float kEpsilon = 0.000001F;
-
 // Filter section constants.
 constexpr float kMinimumCutoffHz = 80.0F;
 constexpr float kCutoffSpanHz = 15920.0F;  // 80 Hz + 15920 Hz = 16 kHz
@@ -18,55 +15,21 @@ constexpr float kLimiterRiseSeconds = 0.0075F;
 constexpr float kLimiterFallSeconds = 0.05F;
 constexpr float kLimiterRecoverySeconds = 7.5F;
 
+// Compressor constants.
+constexpr float kCompressorMaximumAmount = 0.99F;
+constexpr float kCompressorKnee = 0.31F;
+constexpr float kCompressorRiseSeconds = 0.03F;
+constexpr float kCompressorFallSeconds = 0.08F;
+constexpr float kCompressorRecoverySeconds = 0.00025F;
+
 constexpr float kMasterVolumeExponent = 2.737F;
 
 float normalizedToSwitch(const float value) {
   return value >= 0.5F ? 1.0F : 0.0F;
 }
 
-float timeToCoefficient(const float milliseconds, const double sample_rate) {
-  const auto seconds = std::max(milliseconds, 0.1F) / 1000.0F;
-  return std::exp(-1.0F / static_cast<float>(sample_rate * seconds));
-}
-
-float dbToLinear(const float decibels) {
-  return std::pow(10.0F, decibels / 20.0F);
-}
-
-float linearToDb(const float linear) {
-  return 20.0F * std::log10(std::max(linear, kEpsilon));
-}
-
-float softClip(const float sample) {
-  return std::tanh(sample);
-}
-
 float mix(const float dry, const float wet, const float amount) {
   return dry + (wet - dry) * amount;
-}
-
-float onePoleAlpha(const float cutoff_hz, const double sample_rate) {
-  return 1.0F -
-         std::exp((-2.0F * kPi * cutoff_hz) /
-                  static_cast<float>(sample_rate));
-}
-
-float softKneeGainDb(const float level_db,
-                     const float threshold_db,
-                     const float ratio,
-                     const float knee_db) {
-  const auto knee_half = knee_db * 0.5F;
-  if (level_db <= threshold_db - knee_half) {
-    return 0.0F;
-  }
-
-  if (level_db >= threshold_db + knee_half) {
-    return (threshold_db + (level_db - threshold_db) / ratio) - level_db;
-  }
-
-  const auto delta = level_db - (threshold_db - knee_half);
-  const auto curve = (1.0F / ratio) - 1.0F;
-  return curve * delta * delta / (2.0F * knee_db);
 }
 
 float flushDenormal(const float value) {
@@ -138,6 +101,18 @@ float crusherMasterVolumeGain(const float normalized_volume) {
                   kMasterVolumeExponent);
 }
 
+float crusherCompressorCurveGain(const float level, const float input_gain) {
+  if (!(level > kCompressorKnee)) {
+    return 1.0F;
+  }
+  // Same parabolic shape as the tube curve: position 0 at the knee, 1 at a
+  // full-scale input. Past 1 the parabola turns down again.
+  const auto position = (level - kCompressorKnee) / (input_gain - kCompressorKnee);
+  const auto bend = position * (2.0F - position);
+  const auto target_level = kCompressorKnee + (1.0F - kCompressorKnee) * bend;
+  return target_level / level;
+}
+
 ModernProcessingControls modernProcessingControlsFromState(
     const ModernPluginState& state) {
   ModernProcessingControls controls;
@@ -164,45 +139,36 @@ ModernProcessingControls modernProcessingControlsFromState(
   controls.filter_resonance =
       clampModernNormalizedValue(state.state.mm_filter_res);
 
-  const auto compressor_amount =
-      clampModernNormalizedValue(state.state.compress_amount);
-  const auto compressor_mode =
-      clampModernNormalizedValue(state.state.compress_mode);
+  controls.compressor_amount =
+      std::min(clampModernNormalizedValue(state.state.compress_amount),
+               kCompressorMaximumAmount);
   controls.compressor_phat_enabled =
-      normalizedToSwitch(compressor_mode) > 0.5F;
-
-  const auto threshold_db =
-      controls.compressor_phat_enabled ? (-30.0F + compressor_amount * 22.0F)
-                                       : (-24.0F + compressor_amount * 18.0F);
-  controls.compressor_threshold = dbToLinear(threshold_db);
-  controls.compressor_ratio =
-      controls.compressor_phat_enabled ? (4.0F + compressor_amount * 10.0F)
-                                       : (2.0F + compressor_amount * 6.0F);
-  controls.compressor_attack_ms =
-      controls.compressor_phat_enabled ? (1.5F + (1.0F - compressor_amount) * 6.0F)
-                                       : (8.0F + (1.0F - compressor_amount) * 24.0F);
-  controls.compressor_release_ms =
-      controls.compressor_phat_enabled ? (70.0F + (1.0F - compressor_amount) * 120.0F)
-                                       : (120.0F + (1.0F - compressor_amount) * 220.0F);
-  controls.compressor_knee_db =
-      controls.compressor_phat_enabled ? (6.0F + compressor_amount * 6.0F)
-                                       : (9.0F + compressor_amount * 5.0F);
-  controls.compressor_makeup_gain =
-      dbToLinear(controls.compressor_phat_enabled ? (compressor_amount * 11.0F)
-                                                  : (compressor_amount * 7.0F));
-  controls.compressor_detector_blend =
-      controls.compressor_phat_enabled ? 0.30F : 0.88F;
-  controls.compressor_saturation =
-      controls.compressor_phat_enabled ? (0.18F + compressor_amount * 0.45F)
-                                       : (0.02F + compressor_amount * 0.08F);
-  controls.compressor_body_amount =
-      controls.compressor_phat_enabled ? (0.10F + compressor_amount * 0.55F)
-                                       : 0.0F;
+      normalizedToSwitch(clampModernNormalizedValue(state.state.compress_mode)) >
+      0.5F;
 
   controls.wet_mix = clampModernNormalizedValue(state.state.master_mix);
   controls.output_gain = crusherMasterVolumeGain(state.state.master_volume);
 
   return controls;
+}
+
+// ---------------------------------------------------------------------------
+// CrusherSlewEnvelope
+
+void CrusherSlewEnvelope::setTimes(const double sample_rate,
+                                   const float rise_seconds,
+                                   const float fall_seconds) {
+  const auto rate = static_cast<float>(sample_rate);
+  rise_step = 1.0F / (rise_seconds * rate);
+  fall_step = 1.0F / (fall_seconds * rate);
+  value = 0.0F;
+}
+
+float CrusherSlewEnvelope::process(const float level) {
+  const auto decayed = value - fall_step;
+  const auto rise = std::clamp(level - decayed, 0.0F, rise_step);
+  value = std::max(decayed + rise, 0.0F);
+  return value;
 }
 
 // ---------------------------------------------------------------------------
@@ -216,7 +182,8 @@ void CrusherLowpassFilter::prepare(const double sample_rate) {
 void CrusherLowpassFilter::reset() {
   channels_ = {};
   has_parameters_ = false;
-  limiter_envelope_ = 0.0F;
+  limiter_envelope_.setTimes(sample_rate_, kLimiterRiseSeconds,
+                             kLimiterFallSeconds);
   limiter_gain_ = 1.0F;
   limiter_recovery_ = 0.0F;
 }
@@ -272,19 +239,13 @@ void CrusherLowpassFilter::guardChannel(Channel& channel) {
 void CrusherLowpassFilter::limit(std::span<float> left,
                                  std::span<float> right) {
   const auto rate = static_cast<float>(sample_rate_);
-  const auto rise_step = 1.0F / (kLimiterRiseSeconds * rate);
-  const auto fall_step = 1.0F / (kLimiterFallSeconds * rate);
 
   for (std::size_t frame = 0; frame < left.size(); ++frame) {
     const auto peak = std::max(std::fabs(left[frame]), std::fabs(right[frame]));
+    const auto envelope = limiter_envelope_.process(peak);
 
-    // Envelope that falls at a fixed rate and rises by at most rise_step.
-    const auto decayed = limiter_envelope_ - fall_step;
-    const auto rise = std::clamp(peak - decayed, 0.0F, rise_step);
-    limiter_envelope_ = std::max(decayed + rise, 0.0F);
-
-    if (limiter_envelope_ > 1.0F) {
-      const auto needed = 1.0F / limiter_envelope_;
+    if (envelope > 1.0F) {
+      const auto needed = 1.0F / envelope;
       if (needed < limiter_gain_) {
         limiter_gain_ = needed;
         limiter_recovery_ =
@@ -347,20 +308,78 @@ void CrusherLowpassFilter::process(std::span<float> left,
 }
 
 // ---------------------------------------------------------------------------
+// CrusherCompressor
+
+void CrusherCompressor::prepare(const double sample_rate) {
+  sample_rate_ = sample_rate > 0.0 ? sample_rate : 44100.0;
+  reset();
+}
+
+void CrusherCompressor::reset() {
+  envelope_.setTimes(sample_rate_, kCompressorRiseSeconds,
+                     kCompressorFallSeconds);
+  applied_amount_ = 0.0F;
+  gain_ = 1.0F;
+  recovery_ = 0.0F;
+}
+
+void CrusherCompressor::process(std::span<float> left,
+                                std::span<float> right,
+                                const float amount,
+                                const bool phat) {
+  // The input gain comes from the amount of the previous call, so an amount
+  // change is heard one call (one 64-frame slice) later.
+  const auto input_gain = 1.0F / (1.0F - applied_amount_);
+  const auto rate = static_cast<float>(sample_rate_);
+  const auto frames = std::min(left.size(), right.size());
+
+  for (std::size_t frame = 0; frame < frames; ++frame) {
+    auto level = std::max(std::fabs(left[frame]), std::fabs(right[frame]));
+    if (!phat) {
+      level = envelope_.process(level);
+    }
+
+    auto out_left = left[frame] * input_gain;
+    auto out_right = right[frame] * input_gain;
+    level *= input_gain;
+
+    if (level > kCompressorKnee) {
+      const auto target = crusherCompressorCurveGain(level, input_gain);
+      if (target < gain_) {
+        // Attack is immediate; the gain then climbs back to 1 in a straight
+        // line over 0.25 ms.
+        gain_ = target;
+        recovery_ = (1.0F - target) / (kCompressorRecoverySeconds * rate);
+      }
+    }
+
+    if (gain_ < 1.0F) {
+      out_left *= gain_;
+      out_right *= gain_;
+      gain_ = std::min(gain_ + recovery_, 1.0F);
+    }
+
+    left[frame] = out_left;
+    right[frame] = out_right;
+  }
+
+  applied_amount_ = std::min(amount, kCompressorMaximumAmount);
+}
+
+// ---------------------------------------------------------------------------
 // ModernProcessor
 
 void ModernProcessor::prepare(const ModernProcessSpec& spec) {
   sample_rate_ = spec.sample_rate > 0.0 ? spec.sample_rate : 44100.0;
   channel_count_ = std::clamp<std::size_t>(spec.channel_count, 1U, 2U);
   filter_.prepare(sample_rate_);
+  compressor_.prepare(sample_rate_);
   reset();
 }
 
 void ModernProcessor::reset() {
   filter_.reset();
-  compressor_phat_state_.fill(0.0F);
-  compressor_envelope_ = 0.0F;
-  compressor_gain_ = 1.0F;
+  compressor_.reset();
   has_master_values_ = false;
   last_wet_mix_ = 1.0F;
   last_output_gain_ = 1.0F;
@@ -436,9 +455,8 @@ void ModernProcessor::processSlice(std::span<float> left,
   }
 
   if (controls.compressor_enabled) {
-    for (std::size_t frame = 0; frame < count; ++frame) {
-      processStereoCompressor(left[frame], right[frame], controls);
-    }
+    compressor_.process(left, right, controls.compressor_amount,
+                        controls.compressor_phat_enabled);
   }
 
   // Mix and volume move in a straight line from the previous slice's values
@@ -466,69 +484,6 @@ void ModernProcessor::processSlice(std::span<float> left,
 
   last_wet_mix_ = controls.wet_mix;
   last_output_gain_ = controls.output_gain;
-}
-
-void ModernProcessor::processStereoCompressor(
-    float& left_sample,
-    float& right_sample,
-    const ModernProcessingControls& controls) {
-  // Provisional design, not derived from the original CACompressor.
-  const auto left_level = std::fabs(left_sample);
-  const auto right_level = std::fabs(right_sample);
-  const auto peak_level = std::max(left_level, right_level);
-  const auto rms_level = std::sqrt((left_level * left_level +
-                                    right_level * right_level) *
-                                   0.5F);
-  const auto detector_level =
-      mix(peak_level, rms_level, controls.compressor_detector_blend);
-
-  const auto attack_coeff =
-      timeToCoefficient(controls.compressor_attack_ms, sample_rate_);
-  const auto release_coeff =
-      timeToCoefficient(controls.compressor_release_ms, sample_rate_);
-  const auto envelope_coeff =
-      detector_level > compressor_envelope_ ? attack_coeff : release_coeff;
-  compressor_envelope_ =
-      envelope_coeff * compressor_envelope_ +
-      (1.0F - envelope_coeff) * detector_level;
-
-  const auto level_db = linearToDb(compressor_envelope_);
-  const auto threshold_db = linearToDb(controls.compressor_threshold);
-  const auto gain_reduction_db =
-      softKneeGainDb(level_db, threshold_db, controls.compressor_ratio,
-                     controls.compressor_knee_db);
-  const auto target_gain = dbToLinear(gain_reduction_db);
-
-  const auto gain_coeff =
-      target_gain < compressor_gain_ ? attack_coeff : release_coeff;
-  compressor_gain_ = gain_coeff * compressor_gain_ +
-                     (1.0F - gain_coeff) * target_gain;
-
-  const auto applied_gain =
-      compressor_gain_ * controls.compressor_makeup_gain;
-  left_sample *= applied_gain;
-  right_sample *= applied_gain;
-
-  if (controls.compressor_phat_enabled) {
-    const auto body_alpha =
-        onePoleAlpha(180.0F + controls.compressor_body_amount * 140.0F,
-                     sample_rate_);
-    for (std::size_t channel = 0; channel < 2; ++channel) {
-      auto& sample = channel == 0 ? left_sample : right_sample;
-      auto& body_state = compressor_phat_state_[channel];
-      body_state += body_alpha * (sample - body_state);
-      const auto saturated = softClip(
-          sample * (1.0F + controls.compressor_saturation * 5.0F) +
-          body_state * controls.compressor_body_amount * 0.7F);
-      sample = mix(sample, saturated,
-                   0.25F + controls.compressor_saturation * 0.35F);
-    }
-  } else {
-    const auto smoothing_mix = controls.compressor_saturation;
-    left_sample = mix(left_sample, softClip(left_sample * 1.2F), smoothing_mix);
-    right_sample =
-        mix(right_sample, softClip(right_sample * 1.2F), smoothing_mix);
-  }
 }
 
 float ModernProcessor::clampAudioSample(const float sample) {

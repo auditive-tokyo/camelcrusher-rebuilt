@@ -25,6 +25,12 @@ float crusherFilterCutoffHz(float normalized_cutoff);
 float crusherFilterQ(float normalized_resonance);
 // Master volume knob (0..1) to a linear gain: value^2.737.
 float crusherMasterVolumeGain(float normalized_volume);
+// Compressor: gain that brings a detected level (already multiplied by the
+// input gain) onto the limiter curve. Levels up to 0.31 keep a gain of 1;
+// above, a parabolic knee reaches 1.0 at `input_gain` (a full-scale input)
+// and folds back beyond it, so very hot levels get a negative gain. The
+// compressor only ever lowers its gain, so results above 1 have no effect.
+float crusherCompressorCurveGain(float level, float input_gain);
 
 // Amplitude of the final hard clip applied to every output sample.
 inline constexpr float kCrusherOutputCeiling = 0.9999F;
@@ -45,16 +51,8 @@ struct ModernProcessingControls {
   float filter_cutoff_hz = 16000.0F;
   float filter_resonance = 0.0F;
 
-  // Provisional compressor: the original CACompressor is not analysed yet.
-  float compressor_threshold = 1.0F;
-  float compressor_ratio = 1.0F;
-  float compressor_attack_ms = 5.0F;
-  float compressor_release_ms = 80.0F;
-  float compressor_knee_db = 6.0F;
-  float compressor_makeup_gain = 1.0F;
-  float compressor_detector_blend = 0.5F;
-  float compressor_saturation = 0.0F;
-  float compressor_body_amount = 0.0F;
+  // Compressor amount, capped at 0.99 (input gain up to 100x).
+  float compressor_amount = 0.0F;
 
   float wet_mix = 1.0F;
   float output_gain = 1.0F;
@@ -73,6 +71,17 @@ struct ModernAudioBlock {
 
 ModernProcessingControls modernProcessingControlsFromState(
     const ModernPluginState& state);
+
+// Peak envelope with linear slopes: it falls by a fixed step per frame and
+// rises by at most another.
+struct CrusherSlewEnvelope {
+  void setTimes(double sample_rate, float rise_seconds, float fall_seconds);
+  float process(float level);
+
+  float value = 0.0F;
+  float rise_step = 0.0F;
+  float fall_step = 0.0F;
+};
 
 // Stereo resonant low-pass used by the filter section: a second-order
 // cookbook low-pass, the cutoff glided in 16-frame steps, followed by a slow
@@ -111,9 +120,30 @@ class CrusherLowpassFilter {
   float a2_ = 0.0F;
   std::array<Channel, 2> channels_{};
 
-  float limiter_envelope_ = 0.0F;
+  CrusherSlewEnvelope limiter_envelope_;
   float limiter_gain_ = 1.0F;
   float limiter_recovery_ = 0.0F;
+};
+
+// Stereo-linked compressor: a large input gain (1 / (1 - amount)) into a
+// parabolic limiter that releases within 0.25 ms. Without Phat the detector
+// follows a 30 ms / 80 ms envelope; with Phat it reacts to every frame, which
+// makes it behave like a soft clipper.
+class CrusherCompressor {
+ public:
+  void prepare(double sample_rate);
+  void reset();
+  void process(std::span<float> left,
+               std::span<float> right,
+               float amount,
+               bool phat);
+
+ private:
+  double sample_rate_ = 44100.0;
+  CrusherSlewEnvelope envelope_;
+  float applied_amount_ = 0.0F;
+  float gain_ = 1.0F;
+  float recovery_ = 0.0F;
 };
 
 class ModernProcessor {
@@ -128,17 +158,12 @@ class ModernProcessor {
                     std::span<const float> dry_left,
                     std::span<const float> dry_right,
                     const ModernProcessingControls& controls);
-  void processStereoCompressor(float& left_sample,
-                               float& right_sample,
-                               const ModernProcessingControls& controls);
   static float clampAudioSample(float sample);
 
   double sample_rate_ = 44100.0;
   std::size_t channel_count_ = 2;
   CrusherLowpassFilter filter_;
-  std::array<float, 2> compressor_phat_state_{};
-  float compressor_envelope_ = 0.0F;
-  float compressor_gain_ = 1.0F;
+  CrusherCompressor compressor_;
   bool has_master_values_ = false;
   float last_wet_mix_ = 1.0F;
   float last_output_gain_ = 1.0F;
