@@ -7,3 +7,6 @@
 __pycache__/
 *.pyc
 *.pyo
+
+# Editor / language-server caches (clangd index)
+.cache/
