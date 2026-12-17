@@ -195,7 +195,7 @@ int main() {
   effect.setParameter(6, 0.0F);
   effect.setParameter(9, 1.0F);
   effect.setParameter(10, 1.0F);
-  effect.setParameter(11, 0.5F);
+  effect.setParameter(11, 1.0F);  // unity: volume gain is value^2.737
 
   float left_input[8]{};
   float right_input[8]{};

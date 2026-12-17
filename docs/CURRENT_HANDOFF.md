@@ -1,5 +1,13 @@
 # Current Handoff
 
+## DSP From Static Analysis (branch `dsp-from-analysis`)
+- `ModernProcessor` now follows the original plug-in's signal path as recovered by static analysis of the original VST2 binary (the original was read, never run). Only the algorithms were re-implemented; no original code or decompiler output is in this repo.
+- Order per 64-frame slice: Mech -> filter -> Tube -> compressor -> dry/wet mix and volume -> hard clip at +-0.9999.
+- Mech: gain `1 + 10m`, linear to 0.75, then a flat line that maps +-1 to +-1. Tube: gain `1 + 4t`, linear to 0.6, then a parabolic knee that maps +-1 to +-1 and folds back above it. Each runs only when Distortion is on and its amount is above zero.
+- Filter: cookbook 2-pole low-pass, `Q = 1 + 6 * res`, cutoff `80 + 15920 * (-0.25 * log10(1 - knob))` Hz (80 Hz .. 16 kHz), cutoff glided in 16-frame steps, resonance applied at once, followed by a safety limiter (7.5 ms rise / 50 ms fall envelope, gain recovers over 7.5 s) that only acts above 1.0.
+- Volume gain is `knob^2.737` (unity only at 1.0); mix and volume glide linearly across a slice. The previous output limiter and post-distortion tone filter were removed; they are not in the original.
+- Still provisional: the compressor and Phat mode, and Master On (still a full bypass). Routing tests now use Volume 1.0 for unity gain.
+
 ## 0.7.4 Knob Direction
 - Corrected mouse tracking and rotary sprite order in VST2, VST3, and AU. The audio mix law and stored values were already correct; no state migration is needed.
 - Offscreen editor tests read Mix back from each format and inspect the drawn pointer at minimum, midpoint, and maximum. Package validation repeats these tests on the extracted VST2 and VST3 bundles; AU editor testing is in-process.

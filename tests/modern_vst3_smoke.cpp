@@ -185,7 +185,7 @@ int main() {
   ModernPluginState dry_state = makeDefaultModernPluginState();
   dry_state.state.master_on = 1.0F;
   dry_state.state.master_mix = 1.0F;
-  dry_state.state.master_volume = 0.5F;
+  dry_state.state.master_volume = 1.0F;  // unity: volume gain is value^2.737
   const auto dry_state_bytes = serializeModernPluginState(dry_state);
   Steinberg::MemoryStream dry_stream;
   writeWrappedState(dry_stream, dry_state_bytes);

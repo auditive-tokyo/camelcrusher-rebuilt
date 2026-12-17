@@ -58,6 +58,130 @@ float sumAbsoluteDifference(const std::vector<float>& left,
   return total;
 }
 
+// Static curves against values derived from the analysis notes.
+void checkCurves() {
+  using camelcrusher_recalled::crusherFilterCutoffHz;
+  using camelcrusher_recalled::crusherFilterQ;
+  using camelcrusher_recalled::crusherMasterVolumeGain;
+  using camelcrusher_recalled::crusherMechanicalShape;
+  using camelcrusher_recalled::crusherTubeShape;
+
+  for (const auto amount : {0.0F, 0.3F, 1.0F}) {
+    CC_CHECK(nearlyEqual(crusherMechanicalShape(1.0F, amount), 1.0F, 0.00001F));
+    CC_CHECK(nearlyEqual(crusherMechanicalShape(-1.0F, amount), -1.0F, 0.00001F));
+    CC_CHECK(nearlyEqual(crusherTubeShape(1.0F, amount), 1.0F, 0.00001F));
+    CC_CHECK(nearlyEqual(crusherTubeShape(-1.0F, amount), -1.0F, 0.00001F));
+  }
+  // Mech at zero is the identity, including above full scale.
+  CC_CHECK(nearlyEqual(crusherMechanicalShape(0.9F, 0.0F), 0.9F));
+  CC_CHECK(nearlyEqual(crusherMechanicalShape(1.5F, 0.0F), 1.5F));
+  // Mech, amount 0.5: gain 6, 0.5 -> 3 -> 0.75 + 2.25 * 0.25 / 5.25.
+  CC_CHECK(nearlyEqual(crusherMechanicalShape(0.5F, 0.5F),
+                       0.75F + 2.25F * 0.25F / 5.25F, 0.00001F));
+  // Tube is linear up to 0.6 / gain and folds back above full scale.
+  CC_CHECK(nearlyEqual(crusherTubeShape(0.1F, 1.0F), 0.5F, 0.00001F));
+  CC_CHECK(nearlyEqual(crusherTubeShape(1.5F, 0.0F), 0.375F, 0.00001F));
+  CC_CHECK(nearlyEqual(crusherTubeShape(-1.5F, 0.0F), -0.375F, 0.00001F));
+
+  CC_CHECK(nearlyEqual(crusherFilterCutoffHz(0.0F), 80.0F));
+  CC_CHECK(nearlyEqual(crusherFilterCutoffHz(0.5F), 1278.1F, 0.1F));
+  CC_CHECK(nearlyEqual(crusherFilterCutoffHz(0.9F), 4060.0F, 0.1F));
+  CC_CHECK(nearlyEqual(crusherFilterCutoffHz(0.99F), 8040.0F, 0.5F));
+  CC_CHECK(nearlyEqual(crusherFilterCutoffHz(1.0F), 16000.0F));
+
+  CC_CHECK(nearlyEqual(crusherFilterQ(0.0F), 1.0F));
+  CC_CHECK(nearlyEqual(crusherFilterQ(1.0F), 7.0F));
+
+  CC_CHECK(nearlyEqual(crusherMasterVolumeGain(1.0F), 1.0F));
+  CC_CHECK(nearlyEqual(crusherMasterVolumeGain(0.0F), 0.0F));
+  CC_CHECK(nearlyEqual(crusherMasterVolumeGain(0.5F), std::pow(0.5F, 2.737F), 0.00001F));
+}
+
+// Gain of the filter for a quiet sine (quiet enough that the safety limiter
+// never acts, even at Q = 7).
+float sineAmplitudeAfterFilter(const float frequency_hz,
+                               const float normalized_cutoff,
+                               const float normalized_resonance) {
+  constexpr float amplitude = 0.05F;
+  constexpr double sample_rate = 48000.0;
+  camelcrusher_recalled::CrusherLowpassFilter filter;
+  filter.prepare(sample_rate);
+  std::vector<float> left(9600);
+  std::vector<float> right(9600);
+  for (std::size_t index = 0; index < left.size(); ++index) {
+    left[index] = amplitude * std::sin(6.2831853F * frequency_hz *
+                                   static_cast<float>(index) /
+                                   static_cast<float>(sample_rate));
+    right[index] = left[index];
+  }
+  for (std::size_t start = 0; start < left.size(); start += 64) {
+    filter.process(std::span<float>(left).subspan(start, 64),
+                   std::span<float>(right).subspan(start, 64),
+                   normalized_cutoff, normalized_resonance);
+  }
+  // Skip the settling time.
+  return peakMagnitude(std::vector<float>(left.begin() + 4800, left.end())) / amplitude;
+}
+
+void checkFilter() {
+  // Cutoff 0.5 is about 1.28 kHz: low tones pass, high tones are cut.
+  CC_CHECK(nearlyEqual(sineAmplitudeAfterFilter(100.0F, 0.5F, 0.0F), 1.0F, 0.02F));
+  CC_CHECK(sineAmplitudeAfterFilter(8000.0F, 0.5F, 0.0F) < 0.05F);
+  // Resonance 1 (Q = 7) raises a tone at the cutoff by about Q.
+  const auto at_cutoff = sineAmplitudeAfterFilter(1278.1F, 0.5F, 1.0F);
+  CC_CHECK(at_cutoff > 6.0F && at_cutoff < 7.5F);
+
+  // The safety limiter: a loud resonant tone ends well below its unlimited
+  // level once the envelope has passed 1.
+  camelcrusher_recalled::CrusherLowpassFilter filter;
+  filter.prepare(48000.0);
+  std::vector<float> left(4800);
+  std::vector<float> right(4800);
+  for (std::size_t index = 0; index < left.size(); ++index) {
+    left[index] = 0.5F * std::sin(6.2831853F * 1278.1F *
+                                  static_cast<float>(index) / 48000.0F);
+    right[index] = left[index];
+  }
+  for (std::size_t start = 0; start < left.size(); start += 64) {
+    filter.process(std::span<float>(left).subspan(start, 64),
+                   std::span<float>(right).subspan(start, 64), 0.5F, 1.0F);
+  }
+  CC_CHECK(peakMagnitude(std::vector<float>(left.end() - 480, left.end())) < 1.5F);
+}
+
+void checkOutputStage() {
+  // Every output sample is hard clipped to +-0.9999.
+  ModernPluginState loud = makeDefaultModernPluginState();
+  loud.state.master_on = 1.0F;
+  loud.state.master_mix = 0.0F;
+  loud.state.master_volume = 1.0F;
+  loud.state.dist_on = 0.0F;
+  loud.state.mm_filter_on = 0.0F;
+  loud.state.compress_on = 0.0F;
+
+  ModernProcessor processor;
+  processor.prepare(ModernProcessSpec{.sample_rate = 48000.0, .max_block_size = 8, .channel_count = 2});
+  std::vector<float> left{2.0F, -2.0F, 0.5F, -0.5F};
+  std::vector<float> right{2.0F, -2.0F, 0.5F, -0.5F};
+  processor.processBlock(ModernAudioBlock{.left = left, .right = right}, loud);
+  CC_CHECK(nearlyEqual(left[0], 0.9999F));
+  CC_CHECK(nearlyEqual(left[1], -0.9999F));
+  CC_CHECK(nearlyEqual(left[2], 0.5F));
+  CC_CHECK(nearlyEqual(right[3], -0.5F));
+
+  // Volume changes glide across the next 64-frame slice.
+  ModernPluginState quiet = loud;
+  quiet.state.master_volume = 0.5F;
+  std::vector<float> ones_left(128, 0.5F);
+  std::vector<float> ones_right(128, 0.5F);
+  processor.processBlock(ModernAudioBlock{.left = ones_left, .right = ones_right}, quiet);
+  const auto target = 0.5F * std::pow(0.5F, 2.737F);
+  CC_CHECK(nearlyEqual(ones_left[0], 0.5F, 0.00001F));
+  CC_CHECK(ones_left[32] < 0.5F && ones_left[32] > target);
+  CC_CHECK(nearlyEqual(ones_left[64], target, 0.00001F));
+  CC_CHECK(nearlyEqual(ones_left[127], target, 0.00001F));
+}
+
 }  // namespace
 
 int main() {
@@ -94,13 +218,15 @@ int main() {
   CC_CHECK(controls.master_section_enabled);
   CC_CHECK(!controls.global_bypass);
   CC_CHECK(!controls.compressor_phat_enabled);
-  CC_CHECK(controls.distortion_pre_gain > 1.0F);
   CC_CHECK(controls.distortion_mechanical_amount > 0.0F);
   CC_CHECK(controls.distortion_tube_amount > 0.0F);
   CC_CHECK(controls.filter_cutoff_hz < 1000.0F);
-  CC_CHECK(controls.filter_drive > 1.0F);
   CC_CHECK(controls.wet_mix > 0.0F && controls.wet_mix < 1.0F);
-  CC_CHECK(controls.output_gain > 1.0F);
+  CC_CHECK(nearlyEqual(controls.output_gain, std::pow(0.80F, 2.737F), 0.00001F));
+
+  checkCurves();
+  checkFilter();
+  checkOutputStage();
 
   ModernProcessor processor;
   processor.prepare(ModernProcessSpec{

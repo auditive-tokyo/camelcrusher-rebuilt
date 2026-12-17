@@ -8,6 +8,29 @@
 
 namespace camelcrusher_recalled {
 
+// Static curves of the crusher. They are pure functions so that tests can
+// check them against the documented behaviour of the original plug-in.
+//
+// Mechanical distortion: gain of 1 + 10 * amount, linear up to 0.75 and a
+// much flatter straight line above it, so that +-1 still maps to +-1.
+float crusherMechanicalShape(float sample, float amount);
+// Tube distortion: gain of 1 + 4 * amount, linear up to 0.6 and a parabolic
+// knee above it that reaches +-1 at an input of +-1. Inputs beyond +-1 fold
+// back towards zero; there is no clamp.
+float crusherTubeShape(float sample, float amount);
+// Filter cutoff knob (0..1) to Hertz: 80 Hz .. 16 kHz on a -log10(1 - x)
+// law, so the middle of the knob sits near 1.3 kHz.
+float crusherFilterCutoffHz(float normalized_cutoff);
+// Filter resonance knob (0..1) to the biquad Q (1..7).
+float crusherFilterQ(float normalized_resonance);
+// Master volume knob (0..1) to a linear gain: value^2.737.
+float crusherMasterVolumeGain(float normalized_volume);
+
+// Amplitude of the final hard clip applied to every output sample.
+inline constexpr float kCrusherOutputCeiling = 0.9999F;
+// The processor works through the host buffer in slices of this many frames.
+inline constexpr std::size_t kCrusherSliceFrames = 64;
+
 struct ModernProcessingControls {
   bool global_bypass = false;
   bool distortion_enabled = false;
@@ -18,12 +41,11 @@ struct ModernProcessingControls {
 
   float distortion_mechanical_amount = 0.0F;
   float distortion_tube_amount = 0.0F;
-  float distortion_pre_gain = 1.0F;
-  float distortion_output_trim = 1.0F;
-  float distortion_tube_bias = 0.0F;
-  float filter_cutoff_hz = 20000.0F;
+  float filter_cutoff_normalized = 1.0F;
+  float filter_cutoff_hz = 16000.0F;
   float filter_resonance = 0.0F;
-  float filter_drive = 1.0F;
+
+  // Provisional compressor: the original CACompressor is not analysed yet.
   float compressor_threshold = 1.0F;
   float compressor_ratio = 1.0F;
   float compressor_attack_ms = 5.0F;
@@ -33,10 +55,9 @@ struct ModernProcessingControls {
   float compressor_detector_blend = 0.5F;
   float compressor_saturation = 0.0F;
   float compressor_body_amount = 0.0F;
+
   float wet_mix = 1.0F;
   float output_gain = 1.0F;
-  float output_limiter_ceiling = 0.98F;
-  float output_limiter_release_ms = 90.0F;
 };
 
 struct ModernProcessSpec {
@@ -53,6 +74,48 @@ struct ModernAudioBlock {
 ModernProcessingControls modernProcessingControlsFromState(
     const ModernPluginState& state);
 
+// Stereo resonant low-pass used by the filter section: a second-order
+// cookbook low-pass, the cutoff glided in 16-frame steps, followed by a slow
+// safety limiter that only acts when the resonance pushes the output past 1.
+class CrusherLowpassFilter {
+ public:
+  void prepare(double sample_rate);
+  void reset();
+  void process(std::span<float> left,
+               std::span<float> right,
+               float normalized_cutoff,
+               float normalized_resonance);
+
+ private:
+  struct Channel {
+    float input_1 = 0.0F;
+    float input_2 = 0.0F;
+    float output_1 = 0.0F;
+    float output_2 = 0.0F;
+  };
+
+  void updateCoefficients(float normalized_cutoff, float normalized_resonance);
+  void filterRun(std::span<float> samples, Channel& channel) const;
+  static void guardChannel(Channel& channel);
+  void limit(std::span<float> left, std::span<float> right);
+
+  double sample_rate_ = 44100.0;
+  bool has_parameters_ = false;
+  float cutoff_ = 0.0F;
+  float resonance_ = 0.0F;
+
+  float b0_ = 1.0F;
+  float b1_ = 0.0F;
+  float b2_ = 0.0F;
+  float a1_ = 0.0F;
+  float a2_ = 0.0F;
+  std::array<Channel, 2> channels_{};
+
+  float limiter_envelope_ = 0.0F;
+  float limiter_gain_ = 1.0F;
+  float limiter_recovery_ = 0.0F;
+};
+
 class ModernProcessor {
  public:
   void prepare(const ModernProcessSpec& spec);
@@ -60,29 +123,25 @@ class ModernProcessor {
   void processBlock(ModernAudioBlock block, const ModernPluginState& state);
 
  private:
-  float processDistortionSample(float input_sample,
-                                std::size_t channel_index,
-                                const ModernProcessingControls& controls);
-  float processFilterSample(float input_sample,
-                            std::size_t channel_index,
-                            const ModernProcessingControls& controls);
+  void processSlice(std::span<float> left,
+                    std::span<float> right,
+                    std::span<const float> dry_left,
+                    std::span<const float> dry_right,
+                    const ModernProcessingControls& controls);
   void processStereoCompressor(float& left_sample,
                                float& right_sample,
                                const ModernProcessingControls& controls);
-  void processStereoOutputLimiter(float& left_sample,
-                                  float& right_sample,
-                                  const ModernProcessingControls& controls);
   static float clampAudioSample(float sample);
 
   double sample_rate_ = 44100.0;
   std::size_t channel_count_ = 2;
-  std::array<float, 2> distortion_tone_state_{};
-  std::array<float, 2> filter_ic1eq_{};
-  std::array<float, 2> filter_ic2eq_{};
+  CrusherLowpassFilter filter_;
   std::array<float, 2> compressor_phat_state_{};
   float compressor_envelope_ = 0.0F;
   float compressor_gain_ = 1.0F;
-  float output_limiter_gain_ = 1.0F;
+  bool has_master_values_ = false;
+  float last_wet_mix_ = 1.0F;
+  float last_output_gain_ = 1.0F;
 };
 
 }  // namespace camelcrusher_recalled
