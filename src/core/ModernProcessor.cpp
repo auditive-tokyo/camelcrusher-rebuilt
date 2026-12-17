@@ -123,8 +123,8 @@ ModernProcessingControls modernProcessingControlsFromState(
       normalizedToSwitch(state.state.compress_on) > 0.5F;
   controls.master_section_enabled =
       normalizedToSwitch(state.state.master_on) > 0.5F;
-  // How the original treats Master On is not analysed yet; keep the
-  // existing behaviour of passing audio through untouched.
+  // As in the original, Master On off is a full bypass: nothing is processed
+  // and the input passes through untouched, so all DSP state stays frozen.
   controls.global_bypass = !controls.master_section_enabled;
 
   controls.distortion_mechanical_amount =
