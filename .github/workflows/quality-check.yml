@@ -1,0 +1,83 @@
+name: Quality Check
+
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore:
+      - "release"
+    paths:
+      - "src/**"
+      - "include/**"
+      - "tests/**"
+      - "tools/**"
+      - "cmake/**"
+      - "packaging/**"
+      - "CMakeLists.txt"
+      - "sonar-project.properties"
+      - ".github/workflows/quality-check.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Build, test and analyze
+    runs-on: macos-latest
+    env:
+      COVERAGE_FLAGS: -fprofile-instr-generate -fcoverage-mapping
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          fetch-depth: 0
+
+      - name: Configure CMake
+        run: >
+          cmake -S . -B build-ci
+          -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+          -DCMAKE_C_FLAGS="$COVERAGE_FLAGS"
+          -DCMAKE_CXX_FLAGS="$COVERAGE_FLAGS"
+          -DCMAKE_OBJCXX_FLAGS="$COVERAGE_FLAGS"
+          -DCMAKE_EXE_LINKER_FLAGS="-fprofile-instr-generate"
+          -DCMAKE_SHARED_LINKER_FLAGS="-fprofile-instr-generate"
+          -DCMAKE_MODULE_LINKER_FLAGS="-fprofile-instr-generate"
+
+      - name: Build
+        run: cmake --build build-ci -j$(sysctl -n hw.ncpu)
+
+      - name: Run tests
+        run: |
+          mkdir -p build-ci/coverage
+          LLVM_PROFILE_FILE="${{ github.workspace }}/build-ci/coverage/%p-%m.profraw" \
+            ctest --test-dir build-ci --output-on-failure
+
+      # Report only: existing warnings must not fail the build.
+      - name: Lint (report only)
+        continue-on-error: true
+        run: CAMELCRUSHER_BUILD_DIR=build-ci tools/check.sh lint
+
+      - name: Generate coverage report
+        run: |
+          set -euo pipefail
+          xcrun llvm-profdata merge -sparse build-ci/coverage/*.profraw -o build-ci/coverage/merged.profdata
+          # Every Mach-O binary the tests may have run: executables and plug-in bundles.
+          # llvm-cov takes the first one as a plain argument and the rest as -object.
+          objects=()
+          while IFS= read -r binary; do
+            objects+=(-object "$binary")
+          done < <(find build-ci -type f -perm +111 -exec file {} + \
+                     | grep -E "Mach-O 64-bit (executable|bundle)" | cut -d: -f1)
+          xcrun llvm-cov show "${objects[@]:1}" \
+            -instr-profile=build-ci/coverage/merged.profdata \
+            -ignore-filename-regex='(third_party|src/compat_vst2/sdk|tests/)' \
+            > build-ci/coverage/llvm-cov-report.txt
+
+      - name: SonarQube Scan
+        uses: SonarSource/sonarqube-scan-action@a31c9398be7ace6bbfaf30c0bd5d415f843d45e9 # v7
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: >
+            --define "sonar.cfamily.compile-commands=build-ci/compile_commands.json"
+            --define "sonar.cfamily.llvm-cov.reportPath=build-ci/coverage/llvm-cov-report.txt"

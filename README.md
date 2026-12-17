@@ -16,13 +16,13 @@ The current host-facing plug-in name is still `CamelCrusher`.
 
 ## Download
 
-Download the current macOS installer directly from the repo:
+This is a fork of [lostlessvisuals/camelcrusher-rebuilt](https://github.com/lostlessvisuals/camelcrusher-rebuilt). From 0.8.0 the distortion, filter, compressor, Phat and mix stages were rebuilt from static analysis of the original plug-in.
 
-- [Download CamelCrusher Rebuilt 0.7.4 for macOS](https://raw.githubusercontent.com/lostlessvisuals/camelcrusher-rebuilt/v0.7.4/downloads/CamelCrusher-Rebuilt-0.7.4.pkg)
+Download the latest macOS installer from [GitHub Releases](https://github.com/auditive-tokyo/camelcrusher-rebuilt/releases/latest). The installer is not signed or notarized; the release page explains how to open it.
 
-Version 0.7.4 fixes the backwards knobs in VST2, VST3, and AU. Existing sessions sound the same. Quit your audio host before installing, then reopen it. [Release notes](docs/RELEASE_0.7.4.md).
+> **Unofficial.** This project is not affiliated with or endorsed by Apple Inc. or Camel Audio. It is provided as is, without warranty. Use it at your own risk.
 
-Versioned announcement posts can also live on [GitHub Releases](https://github.com/lostlessvisuals/camelcrusher-rebuilt/releases).
+The upstream 0.7.x installers are still in [`downloads/`](downloads/) ([0.7.4 release notes](docs/RELEASE_0.7.4.md)).
 
 ## Why
 

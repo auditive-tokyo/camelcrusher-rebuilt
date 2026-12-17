@@ -1,0 +1,65 @@
+name: Create Release PR
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "src/**"
+      - "include/**"
+      - "cmake/**"
+      - "packaging/**"
+      - "CMakeLists.txt"
+
+jobs:
+  create-pr:
+    name: Open PR to release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          fetch-depth: 0
+
+      - name: Create or update PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TODAY="Release $(date +%Y-%m-%d)"
+
+          # Commits since the release branch that touch what ships (merges excluded).
+          git fetch origin release 2>/dev/null || true
+          CHANGELOG=$(git log origin/release..HEAD --pretty=format:"- %s" --no-merges \
+            -- src/ include/ cmake/ packaging/ CMakeLists.txt)
+
+          MARKER="<!-- auto-changelog -->"
+          BODY_WITH_MARKER=$(printf '%s\n%s' "$CHANGELOG" "$MARKER")
+
+          EXISTING=$(gh pr list --base release --head main --state open --json number,title,body --jq '.[0]')
+          if [ -z "$EXISTING" ]; then
+            gh pr create \
+              --base release \
+              --head main \
+              --title "$TODAY" \
+              --body "$BODY_WITH_MARKER"
+          else
+            PR_NUMBER=$(echo "$EXISTING" | jq -r '.number')
+            PR_TITLE=$(echo "$EXISTING" | jq -r '.title')
+            PR_BODY=$(echo "$EXISTING" | jq -r '.body')
+
+            # Keep the title on today's date.
+            if [ "$PR_TITLE" != "$TODAY" ]; then
+              gh pr edit "$PR_NUMBER" --title "$TODAY"
+              echo "PR #$PR_NUMBER title updated: '$PR_TITLE' -> '$TODAY'"
+            fi
+
+            # The marker is still there, so nobody edited the body by hand: refresh it.
+            if echo "$PR_BODY" | grep -qF "$MARKER"; then
+              gh pr edit "$PR_NUMBER" --body "$BODY_WITH_MARKER"
+              echo "PR #$PR_NUMBER body updated (auto-changelog)"
+            else
+              echo "PR #$PR_NUMBER body was edited by hand; leaving it"
+            fi
+          fi

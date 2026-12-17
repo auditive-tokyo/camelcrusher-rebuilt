@@ -1,0 +1,110 @@
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - release
+
+jobs:
+  release:
+    name: Build and publish the macOS installer
+    runs-on: macos-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          fetch-depth: 0
+
+      - name: Read the version
+        id: version
+        run: |
+          VERSION=$(sed -n 's/^set(CAMELCRUSHER_RELEASE_VERSION "\([0-9.]*\)")$/\1/p' cmake/CamelCrusherMetadata.cmake)
+          [[ -n "$VERSION" ]] || { echo "::error::version not found"; exit 1; }
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Get merged PR body
+        id: changelog
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          BODY=$(gh pr list --base release --state merged --limit 1 --json body --jq '.[0].body // empty')
+          if [ -z "$BODY" ]; then
+            BODY="- Initial release"
+          fi
+          echo "changelog<<EOF" >> "$GITHUB_OUTPUT"
+          echo "$BODY"          >> "$GITHUB_OUTPUT"
+          echo "EOF"            >> "$GITHUB_OUTPUT"
+
+      # Builds AU, VST2 and VST3, assembles the installer and runs the release
+      # gate against the packaged binaries. Ad hoc signed, not notarized.
+      - name: Build the installer
+        run: tools/build_macos_release.sh
+
+      - name: Package release assets
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.version.outputs.version }}"
+          STAGE="release/CamelCrusher-Rebuilt-${VERSION}-macOS"
+          PKG="CamelCrusher-Rebuilt-${VERSION}-macOS.pkg"
+          UNINSTALL="CamelCrusher-Rebuilt-${VERSION}-Uninstall.zip"
+
+          [[ -f "$STAGE/Install CamelCrusher.pkg" ]] || { echo "::error::installer not found"; exit 1; }
+          cp "$STAGE/Install CamelCrusher.pkg" "$PKG"
+          # Zipped so the script keeps its executable bit when downloaded.
+          (cd "$STAGE" && zip -q "$GITHUB_WORKSPACE/$UNINSTALL" "Uninstall CamelCrusher.command")
+          shasum -a 256 "$PKG" "$UNINSTALL" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@153bb8e04406b158c6c84fc1615b65b24149a1fe # v2
+        with:
+          tag_name: v${{ steps.version.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: CamelCrusher Rebuilt v${{ steps.version.outputs.version }}
+          prerelease: false
+          files: |
+            CamelCrusher-Rebuilt-${{ steps.version.outputs.version }}-macOS.pkg
+            CamelCrusher-Rebuilt-${{ steps.version.outputs.version }}-Uninstall.zip
+            SHA256SUMS.txt
+          body: |
+            ### About
+
+            A free, native Apple Silicon remake of CamelCrusher for macOS, with AU, VST3 and VST2.
+            VST2 keeps the original plug-in identity, so older sessions that used CamelCrusher open again.
+            The distortion, filter, compressor, Phat and mix stages were rebuilt from static analysis of the original plug-in.
+            For full details, see the [README](https://github.com/auditive-tokyo/camelcrusher-rebuilt#readme).
+
+            > **Unofficial.** This project is not affiliated with or endorsed by Apple Inc. or Camel Audio.
+            > It is provided as is, without warranty. Use it at your own risk.
+
+            ### Download
+
+            Scroll to **Assets** at the bottom of this page and download:
+
+            - `CamelCrusher-Rebuilt-${{ steps.version.outputs.version }}-macOS.pkg` — the installer (AU, VST3, VST2)
+            - `CamelCrusher-Rebuilt-${{ steps.version.outputs.version }}-Uninstall.zip` — removes everything the installer added
+
+            > **macOS Gatekeeper notice**
+            > The installer is not signed or notarized, so macOS blocks it the first time. Follow the steps below.
+
+            ### Installation
+
+            1. Quit your DAW.
+            2. Double-click the `.pkg`. When macOS says it cannot be opened, click **Done**.
+            3. Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to the installer's name, then confirm.
+               *(Or run this in Terminal, then double-click the `.pkg` again:)*
+               ```
+               xattr -d com.apple.quarantine ~/Downloads/CamelCrusher-Rebuilt-${{ steps.version.outputs.version }}-macOS.pkg
+               ```
+            4. In the installer, choose the formats you want:
+               - **Audio Unit (AU)** — installs `CamelCrusher Host.app` in `/Applications` and registers the AU
+               - **VST3** — `/Library/Audio/Plug-Ins/VST3/CamelCrusher.vst3`
+               - **VST2** — for reopening older sessions (in Ableton Live, turn on *Use VST2 Plug-in System Folders*)
+            5. Open your DAW and rescan plug-ins if needed.
+
+            ### What's changed?
+
+            ${{ steps.changelog.outputs.changelog }}

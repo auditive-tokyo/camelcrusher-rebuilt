@@ -11,7 +11,9 @@ JUCE は使っていない。形式ごとのラッパー（`src/modern_vst3`、`
 
 ## 守ること
 
-- **パッケージとして公開しない**（元の Camel Audio の素材や名前を含むため）。公開する場合は、権利者など然るべきところに確認を取る。
+- 配布は GitHub Releases だけで、無料、未署名（アドホック署名）、公証なし。使う人の自己責任で使ってもらう。
+  - **Developer ID で署名しない。** 元の Camel Audio の名前や素材を含むため、問題になったときに Developer ID が取り消されると、同じ ID で署名したほかの製品まで動かなくなる。
+  - リリースノートと README には、「非公式で、Apple / Camel Audio とは関係ない」という一文を必ず入れる。
 - 古い VST2 の ID（`CaCr`）、パラメータの並び（17 個）、プリセットの保存形式は、古いセッションを開くために元と合わせてある。変えない。
 - 互換性に関わる定数（VST2 の ID、パラメータの並び、chunk の読み書き）は一か所にまとめておく。
 - DSP のコア（`src/core`）は、各形式のラッパーから切り離しておく。
@@ -32,7 +34,11 @@ JUCE は使っていない。形式ごとのラッパー（`src/modern_vst3`、`
   - VST2 は使わないので入れない。
 - Live のセッションからテスト用のデータを取り出す：`python3 tools/extract_camelcrusher_fixture.py <fixture.als> --pretty -o tests/fixtures/<name>.json`
 
-## SonarCloud
+## CI とリリース（GitHub Actions、BoomBaby と同じ流れ）
 
-- GitHub と連携した自動解析で動いている。解析する範囲は `.sonarcloud.properties` で決めている（`src`、`include`、`tests`。同梱の SDK は除く）。
-- 自動解析は `sonar-project.properties` を読まない。範囲を変えるときは `.sonarcloud.properties` を直す。
+- `quality-check.yml`：`release` 以外への push で、ビルド、テスト（カバレッジ付き）、lint（報告だけ）、SonarCloud の解析を行う。
+  - SonarCloud は CI から解析する。自動解析（Automatic Analysis）は切っておく（両方が有効だと CI の解析が失敗する）。
+  - 解析する範囲は `sonar-project.properties`（`src`、`include`、`tests`。同梱の SDK は除く）。リポジトリの secret `SONAR_TOKEN` が要る。
+- `create-pr.yml`：`main` に出荷物（`src`、`include`、`cmake`、`packaging`、`CMakeLists.txt`）の変更が入ると、`main` → `release` の PR を作る（変更点の一覧つき）。
+- `release.yml`：`release` への push で `tools/build_macos_release.sh` を走らせ、インストーラ（.pkg）、アンインストーラ、SHA256SUMS を GitHub Release（タグ `v<バージョン>`）に上げる。
+- バージョンは `cmake/CamelCrusherMetadata.cmake` の `CAMELCRUSHER_RELEASE_VERSION` と `CAMELCRUSHER_RELEASE_BUILD`。リリースのたびに上げる（タグが重なるため）。
