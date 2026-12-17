@@ -4,7 +4,6 @@
 #include "CamelCrusherVst3State.h"
 
 #include "pluginterfaces/vst/ivstparameterchanges.h"
-#include "public.sdk/source/vst/vstaudioprocessoralgo.h"
 
 #include <algorithm>
 #include <cstring>
@@ -197,8 +196,7 @@ void CamelCrusherVst3Processor::applyParameterChanges(
     }
 
     const auto parameter_id = queue->getParameterId();
-    if (parameter_id >= 0 &&
-        static_cast<std::size_t>(parameter_id) < descriptors.size()) {
+    if (static_cast<std::size_t>(parameter_id) < descriptors.size()) {
       runtime_.setPublicParameter(
           static_cast<std::size_t>(parameter_id),
           static_cast<float>(value));

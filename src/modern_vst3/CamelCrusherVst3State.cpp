@@ -12,8 +12,7 @@ namespace camelcrusher_recalled::vst3 {
 const ModernPublicParameterDescriptor* publicDescriptorForParamId(
     const Steinberg::Vst::ParamID param_id) {
   const auto descriptors = modernPublicParameterDescriptors();
-  if (param_id < 0 ||
-      static_cast<std::size_t>(param_id) >= descriptors.size()) {
+  if (static_cast<std::size_t>(param_id) >= descriptors.size()) {
     return nullptr;
   }
   return &descriptors[static_cast<std::size_t>(param_id)];
