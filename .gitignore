@@ -10,3 +10,7 @@ __pycache__/
 
 # Editor / language-server caches (clangd index)
 .cache/
+
+# Local reverse-engineering workspace: the original binary, decompiled
+# output and Ghidra databases. Never commit any of it.
+/camelcrusher-re/
