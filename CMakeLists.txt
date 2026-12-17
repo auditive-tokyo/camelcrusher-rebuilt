@@ -7,6 +7,9 @@ project(CamelCrusherRecalled VERSION ${CAMELCRUSHER_RELEASE_VERSION} LANGUAGES C
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+# The VST3 SDK turns this on only when it is configured, which leaves the
+# targets defined before it out of compile_commands.json on a first configure.
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON CACHE BOOL "Generate compile_commands.json")
 set(CAMELCRUSHER_RELEASE_VERSION_STRING "${CAMELCRUSHER_RELEASE_VERSION}")
 set(CAMELCRUSHER_RELEASE_BUILD_INT "${CAMELCRUSHER_RELEASE_BUILD}")
 if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
