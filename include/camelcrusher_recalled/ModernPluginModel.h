@@ -5,9 +5,11 @@
 #include <array>
 #include <cstddef>
 #include <optional>
+#include <random>
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace camelcrusher_recalled {
 
@@ -50,5 +52,21 @@ void setModernPublicParameterValue(LegacyState& state,
 
 ModernPluginState modernPluginStateFromLegacyImport(
     const LegacyImportedState& imported_state);
+
+struct ModernParameterEdit {
+  std::size_t public_index = 0;
+  float normalized_value = 0.0F;
+};
+
+// The Random button, as the original does it: only the sections that are on
+// get new settings, and no switch, Master On, Mix or Volume changes.
+//   Dist on:     Mech, Tube = normal with mean 0 (deviation 0.6 and 1),
+//                clipped to 0..1, so each is 0 half the time
+//   Filter on:   Cutoff, Res = uniform 0..1
+//   Compress on: Amount = uniform 0..1, Phat (Compress Mode) = on half the time
+// public_values are the current values, by public index. Returns the edits to
+// apply, by public index.
+std::vector<ModernParameterEdit> modernRandomizeEdits(
+    std::span<const float> public_values, std::mt19937& rng);
 
 }  // namespace camelcrusher_recalled

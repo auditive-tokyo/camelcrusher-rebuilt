@@ -151,8 +151,6 @@ class CamelCrusherVst3EditorView final : public Steinberg::Vst::EditorView,
 
   void randomizeRequested() override {
     std::mt19937 rng(std::random_device{}());
-    std::uniform_real_distribution<float> unit(0.0F, 1.0F);
-    std::bernoulli_distribution toggle(0.5);
 
     controller_.applyViewParameterEdit(
         kCamelCrusherProgramParameterId,
@@ -160,14 +158,11 @@ class CamelCrusherVst3EditorView final : public Steinberg::Vst::EditorView,
                               std::max<Steinberg::int32>(
                                   controller_.currentProgramNames().size(), 1)));
 
-    for (const auto& descriptor : modernPublicParameterDescriptors()) {
-      float value = unit(rng);
-      if (descriptor.public_index == 8 ||
-          descriptor.value_kind == LegacyParameterValueKind::kSwitchLike) {
-        value = toggle(rng) ? 1.0F : 0.0F;
-      }
+    const auto values = controller_.publicParameterValues();
+    for (const auto& edit : modernRandomizeEdits(values, rng)) {
       controller_.applyViewParameterEdit(
-          static_cast<Steinberg::Vst::ParamID>(descriptor.public_index), value);
+          static_cast<Steinberg::Vst::ParamID>(edit.public_index),
+          edit.normalized_value);
     }
   }
 

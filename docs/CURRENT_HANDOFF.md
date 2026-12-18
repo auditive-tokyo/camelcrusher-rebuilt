@@ -9,6 +9,7 @@
 - Compressor: input gain `1 / (1 - amount)` (amount capped at 0.99, so up to 100x; it follows the previous slice's amount) into a stereo-linked parabolic limiter with a 0.31 knee that maps full scale to 1.0. The gain only goes down, at once, and climbs back to 1 over 0.25 ms. Without Phat the detector uses a 30 ms rise / 80 ms fall envelope; Phat skips the envelope, so the compressor reacts to every frame like a soft clipper. Levels far above full scale fold back to a negative gain, as in the original.
 - Master On off is a full bypass in the original as well: the processor is not called and the input is passed through.
 - Not yet matched: parameter smoothing inside the original's parameter objects (its length is unknown). Routing tests use Volume 1.0 for unity gain.
+- Randomize now does what the original's does, in all three formats (`modernRandomizeEdits` in `ModernPluginModel`): only the sections that are on get new settings. Distortion on: Mech and Tube from a zero-mean normal (deviation 0.6 and 1) clipped to 0..1, so each is 0 half the time. Filter on: Cutoff and Res uniform. Compressor on: Amount uniform, Phat on half the time. The switches, Master On, Mix and Volume are left alone (before, Randomize drew every parameter, and could turn Master off or the volume down).
 
 ## 0.7.4 Knob Direction
 - Corrected mouse tracking and rotary sprite order in VST2, VST3, and AU. The audio mix law and stored values were already correct; no state migration is needed.

@@ -4,9 +4,15 @@
 #include "camelcrusher_recalled/ModernPluginModel.h"
 
 #include "TestSupport.h"
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <iostream>
+#include <random>
+#include <set>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -18,6 +24,8 @@ using camelcrusher_recalled::modernPluginStateFromLegacyImport;
 using camelcrusher_recalled::modernPublicParameterArrayFromState;
 using camelcrusher_recalled::modernPublicParameterDescriptors;
 using camelcrusher_recalled::modernPublicParameterIndex;
+using camelcrusher_recalled::modernRandomizeEdits;
+using camelcrusher_recalled::ModernPublicParameterArray;
 using camelcrusher_recalled::setModernPublicParameterValue;
 using camelcrusher_recalled::ModernPluginState;
 using camelcrusher_recalled::LegacyChunk;
@@ -38,6 +46,85 @@ LegacyProgram makeProgram(const std::string& name, const float seed) {
 
 bool nearlyEqual(const float left, const float right) {
   return std::fabs(left - right) < 0.000001F;
+}
+
+float normalCdf(const float x) {
+  return 0.5F * (1.0F + std::erf(x / std::sqrt(2.0F)));
+}
+
+// The Random button changes only the sections that are on, with the
+// original's distributions.
+void checkRandomize() {
+  constexpr int kPresses = 20000;
+  constexpr float kTolerance = 0.02F;
+  constexpr std::size_t kDistOn = 0;
+  constexpr std::size_t kMech = 1;
+  constexpr std::size_t kTube = 2;
+  constexpr std::size_t kFilterOn = 3;
+  constexpr std::size_t kCutoff = 4;
+  constexpr std::size_t kRes = 5;
+  constexpr std::size_t kCompressOn = 6;
+  constexpr std::size_t kAmount = 7;
+  constexpr std::size_t kPhat = 8;
+
+  std::mt19937 rng(1234U);
+  for (int sections = 0; sections < 8; ++sections) {
+    ModernPublicParameterArray values{};
+    values.fill(0.25F);
+    values[kDistOn] = (sections & 1) != 0 ? 1.0F : 0.0F;
+    values[kFilterOn] = (sections & 2) != 0 ? 1.0F : 0.0F;
+    values[kCompressOn] = (sections & 4) != 0 ? 1.0F : 0.0F;
+
+    std::set<std::size_t> expected;
+    if ((sections & 1) != 0) {
+      expected.insert({kMech, kTube});
+    }
+    if ((sections & 2) != 0) {
+      expected.insert({kCutoff, kRes});
+    }
+    if ((sections & 4) != 0) {
+      expected.insert({kAmount, kPhat});
+    }
+
+    std::array<std::vector<float>, kModernPublicParameterCount> drawn;
+    for (int press = 0; press < kPresses; ++press) {
+      const auto edits = modernRandomizeEdits(values, rng);
+      std::set<std::size_t> changed;
+      for (const auto& edit : edits) {
+        changed.insert(edit.public_index);
+        CC_CHECK(edit.normalized_value >= 0.0F && edit.normalized_value <= 1.0F);
+        drawn[edit.public_index].push_back(edit.normalized_value);
+      }
+      CC_CHECK(changed == expected);
+      CC_CHECK(edits.size() == expected.size());
+    }
+    if (sections != 7) {
+      continue;
+    }
+
+    const auto share = [&drawn](const std::size_t index, const auto test) {
+      return static_cast<float>(std::count_if(drawn[index].begin(),
+                                              drawn[index].end(), test)) /
+             static_cast<float>(drawn[index].size());
+    };
+    const auto near = [](const float measured, const float wanted) {
+      return std::fabs(measured - wanted) <= kTolerance;
+    };
+    for (const auto& [index, deviation] :
+         {std::pair{kMech, 0.6F}, std::pair{kTube, 1.0F}}) {
+      CC_CHECK(near(share(index, [](float v) { return v == 0.0F; }), 0.5F));
+      CC_CHECK(near(share(index, [](float v) { return v == 1.0F; }),
+                    1.0F - normalCdf(1.0F / deviation)));
+      CC_CHECK(near(share(index, [](float v) { return v < 0.5F; }),
+                    normalCdf(0.5F / deviation)));
+    }
+    for (const auto index : {kCutoff, kRes, kAmount}) {
+      CC_CHECK(near(share(index, [](float v) { return v < 0.25F; }), 0.25F));
+      CC_CHECK(near(share(index, [](float v) { return v < 0.75F; }), 0.75F));
+    }
+    CC_CHECK(share(kPhat, [](float v) { return v != 0.0F && v != 1.0F; }) == 0.0F);
+    CC_CHECK(near(share(kPhat, [](float v) { return v == 1.0F; }), 0.5F));
+  }
 }
 
 }  // namespace
@@ -89,6 +176,8 @@ int main() {
   CC_CHECK(nearlyEqual(modern_state.state.dist_on, 0.0F));
   CC_CHECK(nearlyEqual(modern_state.state.master_mix, 1.0F));
   CC_CHECK(nearlyEqual(modern_state.state.unused_1, reserved_before));
+
+  checkRandomize();
 
   std::cout << "Modern plugin model smoke test passed\n";
   return 0;
