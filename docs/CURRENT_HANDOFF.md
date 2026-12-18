@@ -19,7 +19,7 @@
 - The VST2 binary interface, channel routing, and accumulating callback are corrected; audio-thread file logging is removed. The public class declaration and implementation are synchronized.
 - VST3 negotiates mono-to-stereo and preserves filter tails on silent inputs. AU explicitly supports noninterleaved Float32 stereo, with null-output-buffer handling and unsupported-format rejection tests.
 - All 21 tests pass in Debug and Release. The final package's VST2 passed 288 routing cases and 20 wet-preset checks; VST3 passed 540 routing cases and a filter-tail check. AU passed 180 in-process routing cases. The new independent VST2 test correctly fails against 0.7.2.
-- Built from clean source commit `4365f623e3041aca85d2a29c95adb5a86a3e7935`. See `docs/RELEASE_0.7.3.md` and `downloads/CamelCrusher-Rebuilt-0.7.3.sha256`.
+- Built from clean source commit `4365f623e3041aca85d2a29c95adb5a86a3e7935`. See `docs/RELEASE_0.7.3.md`; the 0.7.x installers and checksums are in upstream's `downloads/` (removed from this fork).
 - Earlier stereo-success claims below are historical and were not comprehensive. The original reporter's host/format remain unknown. Installed/out-of-process AU and real-host listening with this release remain unverified; no exact original-DSP parity is claimed.
 
 ## Active Objective
@@ -73,7 +73,7 @@
 - The public repo landing page was tightened after publish:
   - `README.md` is now a short high-level landing page instead of an engineering dump.
   - `docs/assets/camelcrusher-ui-preview.png` is now generated from the live shared macOS UI surface via `tools/render_mac_editor_preview.mm`, so the published screenshot includes the corrected button layout and visible `Randomize` button.
-  - The repo now exposes a direct downloadable installer at `downloads/CamelCrusher-Rebuilt-0.7.2.pkg`.
+  - Upstream exposed a direct downloadable installer at `downloads/CamelCrusher-Rebuilt-0.7.2.pkg`. This fork removed `downloads/`; installers ship as GitHub Release assets from 0.8.0.
   - The next clean rerelease for the latest verified VST2 stereo fix should ship as `v0.7.2` so the installer filename does not drift under the older `0.7.1` version string.
   - The public repo no longer includes the `reference/` tree; `tools/prepare_github_export.sh` now excludes it entirely, and `main` removed the previously published reference assets at commit `e794d3c` (`Remove reference folder from public export`).
 - The project is grounded in inspected Ableton `.als` fixtures from `/Volumes/T7/Dropbox/Music/RIPPED/altare/Projects`.
@@ -245,8 +245,7 @@
 ## Next Steps
 1. Keep shifting the main implementation effort toward deeper DSP feel and audio-reference comparisons.
 2. Keep expanding real old-set coverage beyond the first confirmed Catalyst instance so `VST2` recall confidence stops depending on a single project.
-3. Decide whether the repo-backed installer download is sufficient for now or whether a future pass should upload the `.pkg` as a first-class GitHub Release asset instead of linking to `downloads/`.
-4. Decide whether the current public GitHub state should stay unsigned/dev-friendly or whether a signed/notarized public release is worth the extra macOS distribution work.
+3. Decide whether the current public GitHub state should stay unsigned/dev-friendly or whether a signed/notarized public release is worth the extra macOS distribution work.
 
 ## Risks Or Blockers
 - Public VST2 support still needs wider install and host validation beyond this machine.
