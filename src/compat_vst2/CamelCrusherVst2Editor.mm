@@ -2,8 +2,8 @@
 
 #include "CamelCrusherVst2Effect.h"
 
-#include "camelcrusher_recalled/LegacyParameters.h"
 #include "camelcrusher_recalled/LegacySchema.h"
+#include "camelcrusher_recalled/ModernPluginModel.h"
 
 #import <AppKit/AppKit.h>
 
@@ -691,26 +691,16 @@ class CamelCrusherVst2EditorView final : public AEffEditor,
 
   void randomizeRequested() override {
     std::mt19937 rng(std::random_device{}());
-    std::uniform_real_distribution<float> unit(0.0F, 1.0F);
-    std::bernoulli_distribution toggle(0.5);
 
-    auto applyRandomizedParameter = [&](const VstInt32 parameter_index) {
-      float randomized = unit(rng);
-      const auto parameter_id =
-          legacyParameterIdFromLegacyIndex(static_cast<std::size_t>(parameter_index));
-      if (parameter_id.has_value() &&
-          isSwitchLikeParameter(parameter_id.value())) {
-        randomized = toggle(rng) ? 1.0F : 0.0F;
-      }
-      effect_.setParameterAutomated(parameter_index, randomized);
-    };
-
-    for (const auto& layout : kModuleToggleLayouts) {
-      applyRandomizedParameter(static_cast<VstInt32>(layout.legacy_index));
+    // Public indexes and VST2 parameter indexes are the same: the 12 public
+    // parameters are the first 12 of the legacy layout.
+    ModernPublicParameterArray values{};
+    for (std::size_t index = 0; index < values.size(); ++index) {
+      values[index] = effect_.getParameter(static_cast<VstInt32>(index));
     }
-    applyRandomizedParameter(static_cast<VstInt32>(kPhatLayout.legacy_index));
-    for (const auto& layout : kKnobLayouts) {
-      applyRandomizedParameter(static_cast<VstInt32>(layout.legacy_index));
+    for (const auto& edit : modernRandomizeEdits(values, rng)) {
+      effect_.setParameterAutomated(static_cast<VstInt32>(edit.public_index),
+                                    edit.normalized_value);
     }
 
     syncFromEffect();

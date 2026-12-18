@@ -3,6 +3,7 @@
 #import "camelcrusher_recalled/CamelCrusherRecalledAudioUnit.h"
 
 #include "CamelCrusherMacEditorSurface.h"
+#include "camelcrusher_recalled/ModernPluginModel.h"
 
 #import <AudioToolbox/AUAudioUnitImplementation.h>
 #import <AudioToolbox/AudioToolbox.h>
@@ -32,19 +33,6 @@ constexpr CamelCrusherMacControlTagArray kVisualRoleTags{{
     11,  // Master Volume
     10,  // Master Mix
 }};
-
-bool visualRoleUsesToggle(const std::size_t index) {
-  switch (static_cast<CamelCrusherMacVisibleControlRole>(index)) {
-    case CamelCrusherMacVisibleControlRole::kDistOn:
-    case CamelCrusherMacVisibleControlRole::kFilterOn:
-    case CamelCrusherMacVisibleControlRole::kCompressOn:
-    case CamelCrusherMacVisibleControlRole::kCompressMode:
-    case CamelCrusherMacVisibleControlRole::kMasterOn:
-      return true;
-    default:
-      return false;
-  }
-}
 
 CamelCrusherMacEditorState makeEditorState(
     CamelCrusherRecalledAudioUnit* audio_unit) {
@@ -317,22 +305,20 @@ class CamelCrusherRecalledUIViewAdapter final
   _audioUnit.currentPreset = nil;
 
   std::mt19937 rng(std::random_device{}());
-  std::uniform_real_distribution<float> unit(0.0F, 1.0F);
-  std::bernoulli_distribution toggle(0.5);
 
-  for (std::size_t index = 0; index < camelcrusher_recalled::kVisualRoleTags.size();
-       ++index) {
+  // Parameter addresses are the public indexes.
+  camelcrusher_recalled::ModernPublicParameterArray values{};
+  for (std::size_t index = 0; index < values.size(); ++index) {
+    AUParameter* parameter = [_audioUnit.parameterTree parameterWithAddress:index];
+    values[index] = parameter != nil ? parameter.value : 0.0F;
+  }
+
+  for (const auto& edit : camelcrusher_recalled::modernRandomizeEdits(values, rng)) {
     AUParameter* parameter =
-        [_audioUnit.parameterTree parameterWithAddress:camelcrusher_recalled::kVisualRoleTags[index]];
-    if (parameter == nil) {
-      continue;
+        [_audioUnit.parameterTree parameterWithAddress:edit.public_index];
+    if (parameter != nil) {
+      [parameter setValue:edit.normalized_value originator:_parameterObserverToken];
     }
-
-    float randomized = unit(rng);
-    if (camelcrusher_recalled::visualRoleUsesToggle(index)) {
-      randomized = toggle(rng) ? 1.0F : 0.0F;
-    }
-    [parameter setValue:randomized originator:_parameterObserverToken];
   }
 }
 

@@ -118,4 +118,44 @@ ModernPluginState modernPluginStateFromLegacyImport(
   };
 }
 
+std::vector<ModernParameterEdit> modernRandomizeEdits(
+    const std::span<const float> public_values, std::mt19937& rng) {
+  constexpr float kMechDeviation = 0.6F;
+  constexpr float kTubeDeviation = 1.0F;
+  constexpr float kPhatOnProbability = 0.5F;
+
+  std::uniform_real_distribution<float> unit(0.0F, 1.0F);
+  const auto clippedNormal = [&rng](const float deviation) {
+    std::normal_distribution<float> normal(0.0F, deviation);
+    return std::clamp(normal(rng), 0.0F, 1.0F);
+  };
+  const auto isOn = [public_values](const LegacyParameterId id) {
+    const auto index = modernPublicParameterIndex(id);
+    return index.has_value() && index.value() < public_values.size() &&
+           public_values[index.value()] > 0.5F;
+  };
+
+  std::vector<ModernParameterEdit> edits;
+  const auto set = [&edits](const LegacyParameterId id, const float value) {
+    if (const auto index = modernPublicParameterIndex(id); index.has_value()) {
+      edits.push_back({.public_index = index.value(), .normalized_value = value});
+    }
+  };
+
+  if (isOn(LegacyParameterId::kDistOn)) {
+    set(LegacyParameterId::kDistMech, clippedNormal(kMechDeviation));
+    set(LegacyParameterId::kDistTube, clippedNormal(kTubeDeviation));
+  }
+  if (isOn(LegacyParameterId::kMmFilterOn)) {
+    set(LegacyParameterId::kMmFilterCutoff, unit(rng));
+    set(LegacyParameterId::kMmFilterRes, unit(rng));
+  }
+  if (isOn(LegacyParameterId::kCompressOn)) {
+    set(LegacyParameterId::kCompressAmount, unit(rng));
+    set(LegacyParameterId::kCompressMode,
+        unit(rng) < kPhatOnProbability ? 1.0F : 0.0F);
+  }
+  return edits;
+}
+
 }  // namespace camelcrusher_recalled

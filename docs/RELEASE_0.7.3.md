@@ -34,4 +34,4 @@ Verified on November 9, 2026, on an Apple M2 Pro:
 - All three plug-in binaries are native arm64. Package checks verified plug-in signatures and AU payload equality.
 
 Build source: `4365f623e3041aca85d2a29c95adb5a86a3e7935`, from a clean checkout.
-Installer checksum: [SHA-256](../downloads/CamelCrusher-Rebuilt-0.7.3.sha256).
+Installer checksum: [SHA-256](https://github.com/lostlessvisuals/camelcrusher-rebuilt/blob/main/downloads/CamelCrusher-Rebuilt-0.7.3.sha256) (upstream).

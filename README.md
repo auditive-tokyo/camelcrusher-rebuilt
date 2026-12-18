@@ -22,8 +22,6 @@ Download the latest macOS installer from [GitHub Releases](https://github.com/au
 
 > **Unofficial.** This project is not affiliated with or endorsed by Apple Inc. or Camel Audio. It is provided as is, without warranty. Use it at your own risk.
 
-The upstream 0.7.x installers are still in [`downloads/`](downloads/) ([0.7.4 release notes](docs/RELEASE_0.7.4.md)).
-
 ## Why
 
 CamelCrusher was a staple plug-in for a lot of Mac users, but on modern macOS, and especially on Apple Silicon, the original workflow became increasingly fragile or unavailable. `CamelCrusher Rebuilt` exists to bring that workflow back in a native form, with a clear emphasis on getting older CamelCrusher sessions open and usable again on modern Macs.
