@@ -83,6 +83,28 @@ struct CrusherSlewEnvelope {
   float fall_step = 0.0F;
 };
 
+// Parameter smoothing of the original: when the target changes, the value
+// moves to it in a straight line over 10 ms. It only moves when advanced,
+// and each advance returns the value at the end of the advanced span.
+class CrusherParameterRamp {
+ public:
+  void prepare(double sample_rate);
+  // Jumps straight to `value`, with no ramp.
+  void snap(float value);
+  // Starts a new ramp from the current value, unless `target` is the
+  // current target already.
+  void setTarget(float target);
+  float advance(std::size_t frames);
+  float value() const { return value_; }
+
+ private:
+  std::size_t length_ = 441;
+  std::size_t elapsed_ = 0;
+  float start_ = 0.0F;
+  float target_ = 0.0F;
+  float value_ = 0.0F;
+};
+
 // Stereo resonant low-pass used by the filter section: a second-order
 // cookbook low-pass, the cutoff glided in 16-frame steps, followed by a slow
 // safety limiter that only acts when the resonance pushes the output past 1.
@@ -158,12 +180,25 @@ class ModernProcessor {
                     std::span<const float> dry_left,
                     std::span<const float> dry_right,
                     const ModernProcessingControls& controls);
+  void setRampTargets(const ModernPluginState& state,
+                      const ModernProcessingControls& controls);
+  ModernProcessingControls advanceRamps(const ModernProcessingControls& controls,
+                                        std::size_t frames);
   static float clampAudioSample(float sample);
 
   double sample_rate_ = 44100.0;
   std::size_t channel_count_ = 2;
   CrusherLowpassFilter filter_;
   CrusherCompressor compressor_;
+  // Smoothed knobs. Mech and Tube are not smoothed: the original advances
+  // their ramp by the whole host buffer before processing it, so with usual
+  // buffer sizes they reach the new value at once.
+  bool has_ramp_values_ = false;
+  CrusherParameterRamp cutoff_ramp_;
+  CrusherParameterRamp resonance_ramp_;
+  CrusherParameterRamp amount_ramp_;
+  CrusherParameterRamp mix_ramp_;
+  CrusherParameterRamp volume_ramp_;
   bool has_master_values_ = false;
   float last_wet_mix_ = 1.0F;
   float last_output_gain_ = 1.0F;
