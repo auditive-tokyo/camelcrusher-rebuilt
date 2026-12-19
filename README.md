@@ -16,7 +16,12 @@ The current host-facing plug-in name is still `CamelCrusher`.
 
 ## Download
 
-This is a fork of [lostlessvisuals/camelcrusher-rebuilt](https://github.com/lostlessvisuals/camelcrusher-rebuilt). From 0.8.0 the distortion, filter, compressor, Phat and mix stages were rebuilt from static analysis of the original plug-in.
+This is a fork of [lostlessvisuals/camelcrusher-rebuilt](https://github.com/lostlessvisuals/camelcrusher-rebuilt). Compared with upstream 0.7.4, this fork:
+
+- rebuilds the distortion, filter, compressor, Phat, mix and volume stages from static analysis of the original plug-in
+- smooths Cutoff, Res, Amount, Mix and Volume over 10 ms, and makes Randomize change only the sections that are on, both as the original does
+- ships the original factory presets as they are in the original factory bank
+- publishes the installer on GitHub Releases
 
 Download the latest macOS installer from [GitHub Releases](https://github.com/auditive-tokyo/camelcrusher-rebuilt/releases/latest). The installer is not signed or notarized; the release page explains how to open it.
 

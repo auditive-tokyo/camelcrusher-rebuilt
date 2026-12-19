@@ -144,7 +144,7 @@ NSString* camelCrusherBrandURLString() {
 #ifdef CAMELCRUSHER_BRAND_URL
   return @CAMELCRUSHER_BRAND_URL;
 #else
-  return @"https://lostless.live";
+  return @"https://auditive.tokyo";
 #endif
 }
 
