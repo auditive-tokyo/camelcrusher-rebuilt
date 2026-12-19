@@ -56,6 +56,20 @@ int main() {
   CC_CHECK(default_runtime.state().legacy_preset_bank.presets.back().name ==
          "Turn it to 11");
 
+  // Mix of the built-in factory presets, as in the original factory bank
+  // (CamelCrusherPresetsA.fxb). The bank came from a saved Live set at first,
+  // where American Crunch had Mix 0 and British Clean 0.615.
+  for (const auto& preset : default_runtime.state().legacy_preset_bank.presets) {
+    auto expected_mix = 1.0F;
+    if (preset.name == "Fuzz Filter") {
+      expected_mix = 0.27F;
+    } else if (preset.name == "YouWereWarned") {
+      expected_mix = 0.685F;
+    }
+    CC_CHECK(nearlyEqual(preset.state.master_mix, expected_mix, 0.0001F));
+    CC_CHECK(nearlyEqual(preset.state.master_on, 1.0F));
+  }
+
   std::cerr << "checkpoint: build synthetic chunk\n";
   LegacyChunk synthetic_chunk;
   synthetic_chunk.programs.push_back(makeProgram("Neutral", 0.10F));
