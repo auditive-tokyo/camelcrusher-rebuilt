@@ -235,17 +235,57 @@ void checkOutputStage() {
   CC_CHECK(nearlyEqual(left[2], 0.5F));
   CC_CHECK(nearlyEqual(right[3], -0.5F));
 
-  // Volume changes glide across the next 64-frame slice.
+  // A volume change ramps over 10 ms (480 frames at 48 kHz). Each 64-frame
+  // slice ends on the ramp's value at its end, reached in a straight line
+  // from the end of the previous slice.
   ModernPluginState quiet = loud;
   quiet.state.master_volume = 0.5F;
-  std::vector<float> ones_left(128, 0.5F);
-  std::vector<float> ones_right(128, 0.5F);
+  std::vector<float> ones_left(640, 0.5F);
+  std::vector<float> ones_right(640, 0.5F);
   processor.processBlock(ModernAudioBlock{.left = ones_left, .right = ones_right}, quiet);
   const auto target = 0.5F * std::pow(0.5F, 2.737F);
+  const auto first_slice_end =
+      0.5F * std::pow(1.0F - 0.5F * 64.0F / 480.0F, 2.737F);
   CC_CHECK(nearlyEqual(ones_left[0], 0.5F, 0.00001F));
-  CC_CHECK(ones_left[32] < 0.5F && ones_left[32] > target);
-  CC_CHECK(nearlyEqual(ones_left[64], target, 0.00001F));
-  CC_CHECK(nearlyEqual(ones_left[127], target, 0.00001F));
+  CC_CHECK(ones_left[32] < 0.5F && ones_left[32] > first_slice_end);
+  CC_CHECK(nearlyEqual(ones_left[64], first_slice_end, 0.00001F));
+  CC_CHECK(ones_left[448] > target + 0.001F);
+  CC_CHECK(nearlyEqual(ones_left[512], target, 0.00001F));
+  CC_CHECK(nearlyEqual(ones_left[639], target, 0.00001F));
+}
+
+void checkParameterRamp() {
+  using camelcrusher_recalled::CrusherParameterRamp;
+
+  CrusherParameterRamp ramp;
+  ramp.prepare(44100.0);  // 441 frames
+  ramp.snap(0.0F);
+  CC_CHECK(nearlyEqual(ramp.advance(64), 0.0F));
+
+  // Each advance returns the value at the end of the span.
+  ramp.setTarget(1.0F);
+  CC_CHECK(nearlyEqual(ramp.advance(64), 64.0F / 441.0F));
+  CC_CHECK(nearlyEqual(ramp.advance(64), 128.0F / 441.0F));
+
+  // The same target again does not restart the ramp.
+  ramp.setTarget(1.0F);
+  CC_CHECK(nearlyEqual(ramp.advance(64), 192.0F / 441.0F));
+
+  // A new target starts a fresh 10 ms ramp from where the value is now.
+  ramp.setTarget(0.0F);
+  const auto from = 192.0F / 441.0F;
+  CC_CHECK(nearlyEqual(ramp.advance(147), from * (1.0F - 147.0F / 441.0F)));
+  CC_CHECK(nearlyEqual(ramp.advance(1000), 0.0F));
+  CC_CHECK(nearlyEqual(ramp.advance(64), 0.0F));
+
+  // Without an advance the value stays put.
+  ramp.setTarget(0.5F);
+  CC_CHECK(nearlyEqual(ramp.value(), 0.0F));
+
+  ramp.prepare(48000.0);  // 480 frames
+  ramp.snap(0.0F);
+  ramp.setTarget(1.0F);
+  CC_CHECK(nearlyEqual(ramp.advance(240), 0.5F));
 }
 
 }  // namespace
@@ -294,6 +334,7 @@ int main() {
   checkFilter();
   checkCompressor();
   checkOutputStage();
+  checkParameterRamp();
 
   ModernProcessor processor;
   processor.prepare(ModernProcessSpec{

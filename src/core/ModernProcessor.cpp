@@ -24,6 +24,8 @@ constexpr float kCompressorRecoverySeconds = 0.00025F;
 
 constexpr float kMasterVolumeExponent = 2.737F;
 
+constexpr float kParameterRampSeconds = 0.01F;
+
 float normalizedToSwitch(const float value) {
   return value >= 0.5F ? 1.0F : 0.0F;
 }
@@ -169,6 +171,42 @@ float CrusherSlewEnvelope::process(const float level) {
   const auto rise = std::clamp(level - decayed, 0.0F, rise_step);
   value = std::max(decayed + rise, 0.0F);
   return value;
+}
+
+// ---------------------------------------------------------------------------
+// CrusherParameterRamp
+
+void CrusherParameterRamp::prepare(const double sample_rate) {
+  // Computed in float and truncated, as in the original: 441 frames at
+  // 44.1 kHz, 480 at 48 kHz.
+  const auto frames = static_cast<std::size_t>(
+      static_cast<float>(sample_rate) * kParameterRampSeconds);
+  length_ = std::max<std::size_t>(frames, 1U);
+  snap(value_);
+}
+
+void CrusherParameterRamp::snap(const float value) {
+  start_ = value;
+  target_ = value;
+  value_ = value;
+  elapsed_ = length_;
+}
+
+void CrusherParameterRamp::setTarget(const float target) {
+  if (target == target_) {
+    return;
+  }
+  start_ = value_;
+  target_ = target;
+  elapsed_ = 0;
+}
+
+float CrusherParameterRamp::advance(const std::size_t frames) {
+  elapsed_ = std::min(elapsed_ + frames, length_);
+  const auto position =
+      static_cast<float>(elapsed_) / static_cast<float>(length_);
+  value_ = start_ + (target_ - start_) * position;
+  return value_;
 }
 
 // ---------------------------------------------------------------------------
@@ -374,6 +412,10 @@ void ModernProcessor::prepare(const ModernProcessSpec& spec) {
   channel_count_ = std::clamp<std::size_t>(spec.channel_count, 1U, 2U);
   filter_.prepare(sample_rate_);
   compressor_.prepare(sample_rate_);
+  for (auto* ramp : {&cutoff_ramp_, &resonance_ramp_, &amount_ramp_,
+                     &mix_ramp_, &volume_ramp_}) {
+    ramp->prepare(sample_rate_);
+  }
   reset();
 }
 
@@ -383,11 +425,56 @@ void ModernProcessor::reset() {
   has_master_values_ = false;
   last_wet_mix_ = 1.0F;
   last_output_gain_ = 1.0F;
+  has_ramp_values_ = false;
+}
+
+void ModernProcessor::setRampTargets(const ModernPluginState& state,
+                                     const ModernProcessingControls& controls) {
+  const auto amount = clampModernNormalizedValue(state.state.compress_amount);
+  const auto volume = clampModernNormalizedValue(state.state.master_volume);
+  if (!has_ramp_values_) {
+    // After a reset the knobs start where they are, without a ramp.
+    cutoff_ramp_.snap(controls.filter_cutoff_normalized);
+    resonance_ramp_.snap(controls.filter_resonance);
+    amount_ramp_.snap(amount);
+    mix_ramp_.snap(controls.wet_mix);
+    volume_ramp_.snap(volume);
+    has_ramp_values_ = true;
+    return;
+  }
+  cutoff_ramp_.setTarget(controls.filter_cutoff_normalized);
+  resonance_ramp_.setTarget(controls.filter_resonance);
+  amount_ramp_.setTarget(amount);
+  mix_ramp_.setTarget(controls.wet_mix);
+  volume_ramp_.setTarget(volume);
+}
+
+ModernProcessingControls ModernProcessor::advanceRamps(
+    const ModernProcessingControls& controls,
+    const std::size_t frames) {
+  // As in the original, a ramp only moves while its section is on. A knob
+  // turned while the section is off finishes its ramp once it is back on.
+  auto smoothed = controls;
+  if (controls.filter_enabled) {
+    smoothed.filter_cutoff_normalized = cutoff_ramp_.advance(frames);
+    smoothed.filter_cutoff_hz =
+        crusherFilterCutoffHz(smoothed.filter_cutoff_normalized);
+    smoothed.filter_resonance = resonance_ramp_.advance(frames);
+  }
+  if (controls.compressor_enabled) {
+    smoothed.compressor_amount =
+        std::min(amount_ramp_.advance(frames), kCompressorMaximumAmount);
+  }
+  smoothed.wet_mix = mix_ramp_.advance(frames);
+  smoothed.output_gain = crusherMasterVolumeGain(volume_ramp_.advance(frames));
+  return smoothed;
 }
 
 void ModernProcessor::processBlock(const ModernAudioBlock block,
                                    const ModernPluginState& state) {
   const auto controls = modernProcessingControlsFromState(state);
+  // Knob changes are taken in even while bypassed, as the host sets them.
+  setRampTargets(state, controls);
   if (controls.global_bypass) {
     return;
   }
@@ -417,8 +504,10 @@ void ModernProcessor::processBlock(const ModernAudioBlock block,
     std::copy(left.begin(), left.end(), dry_left.begin());
     std::copy(right.begin(), right.end(), dry_right.begin());
 
+    // Each slice uses the smoothed values reached at its end.
     processSlice(left, right, std::span<const float>(dry_left.data(), count),
-                 std::span<const float>(dry_right.data(), count), controls);
+                 std::span<const float>(dry_right.data(), count),
+                 advanceRamps(controls, count));
   }
 }
 
