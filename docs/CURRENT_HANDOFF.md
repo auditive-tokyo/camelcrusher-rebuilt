@@ -20,6 +20,9 @@ Where this fork (`auditive-tokyo/camelcrusher-rebuilt`) stands now. How to build
 ## Randomize
 - Randomize does what the original's does, in all three formats (`modernRandomizeEdits` in `ModernPluginModel`): only the sections that are on get new settings. Distortion on: Mech and Tube from a zero-mean normal (deviation 0.6 and 1) clipped to 0..1, so each is 0 half the time. Filter on: Cutoff and Res uniform. Compressor on: Amount uniform, Phat on half the time. The switches, Master On, Mix and Volume are left alone (before, Randomize drew every parameter, and could turn Master off or the volume down).
 
+## Factory Presets
+- The built-in bank (`src/core/DefaultLegacyFactoryBank.cpp`) is byte for byte the original factory bank (`CamelCrusherPresetsA.fxb` from the original installer). Upstream had taken it from a saved Live set, where two presets had been edited: American Crunch had Mix 0 (so it played the dry signal only) and British Clean Mix 0.615. 0.8.2 restores Mix 1.0 for both, as in the original; `modern_runtime_smoke` checks the Mix of every preset.
+
 ## Open Items
 - No A/B against the original: there is no Intel Mac here to run it. Parity rests on reading the binary and on listening.
 - Old-set recall is verified on one instance of one Live set (Catalyst). More fixtures from other sets would raise confidence.
