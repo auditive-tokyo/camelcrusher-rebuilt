@@ -2,6 +2,13 @@ cmake_minimum_required(VERSION 3.25)
 
 include(cmake/CamelCrusherMetadata.cmake)
 
+# Without this the binaries require the macOS version of the build machine, and
+# older systems refuse to launch the AU host app. It must come before project().
+if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "${CAMELCRUSHER_MACOS_MIN_VERSION}"
+        CACHE STRING "Oldest macOS version the binaries run on." FORCE)
+endif()
+
 project(CamelCrusherRecalled VERSION ${CAMELCRUSHER_RELEASE_VERSION} LANGUAGES C CXX OBJCXX)
 
 set(CMAKE_CXX_STANDARD 20)
