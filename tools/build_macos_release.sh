@@ -199,6 +199,7 @@ sed \
 # Filled in by CMake and tested by uninstaller_unit.
 cp "$build_dir/Uninstall CamelCrusher.command" "$stage_dir/Uninstall CamelCrusher.command"
 chmod +x "$stage_dir/Uninstall CamelCrusher.command"
+python3 "$repo_root/tests/test_uninstaller.py" "$stage_dir/Uninstall CamelCrusher.command" "$payload_dir"
 
 productbuild \
   --distribution "$distribution_path" \

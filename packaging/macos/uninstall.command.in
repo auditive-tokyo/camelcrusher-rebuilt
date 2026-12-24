@@ -11,7 +11,9 @@ app_name="@CAMELCRUSHER_AU_HOST_APP_INSTALL_NAME@"
 vst3_name="@CAMELCRUSHER_PLUGIN_NAME@.vst3"
 vst2_name="@CAMELCRUSHER_VST2_BUNDLE_NAME@.vst"
 host_app_id="@CAMELCRUSHER_AU_HOST_APP_IDENTIFIER@"
-vst3_id="@CAMELCRUSHER_VST3_BUNDLE_IDENTIFIER@"
+# The VST3 bundle has no identifier in its Info.plist, so it is recognised by
+# the class ID that saved sessions use (CamelCrusherVst3IDs.h).
+vst3_class_id="E1DB144BBE744A7CAD98C7380690B8DB"
 vst2_id="@CAMELCRUSHER_VST2_BUNDLE_IDENTIFIER@"
 vst2_marker="@CAMELCRUSHER_VST2_COMPATIBILITY_MARKER_KEY@"
 
@@ -20,19 +22,16 @@ user_plugins="$HOME/Library/Audio/Plug-Ins"
 system_vst2="/Library/Audio/Plug-Ins/VST/$vst2_name"
 failed=0
 
-# The installer runs as root, so what it put outside the home folder can only
-# be removed with administrator rights.
-run_for() {
+# The installer runs as root, so most of what it added needs administrator
+# rights. In the home folder that is only so where it made the folder itself.
+remove() {
   local path="$1"
-  shift
   case "$path" in
-    "$HOME"/*) "$@" ;;
-    *) sudo "$@" ;;
+    "$HOME"/*) rm -rf "$path" 2>/dev/null ;;
   esac
-}
-
-report() {
-  local path="$1"
+  if [[ -e "$path" || -L "$path" ]]; then
+    sudo rm -rf "$path"
+  fi
   if [[ -e "$path" || -L "$path" ]]; then
     echo "Could not remove $path" >&2
     failed=1
@@ -45,21 +44,32 @@ plist_value() {
   /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist" 2>/dev/null
 }
 
-# remove_bundle PATH BUNDLE_ID [KEY]: removes only a bundle with this ID (and,
-# when KEY is given, only if its Info.plist has that key).
+is_our_vst2() {
+  # The original plug-in has the same ID, but not the marker.
+  [[ "$(plist_value "$1" CFBundleIdentifier)" == "$vst2_id" ]] &&
+    plist_value "$1" "$vst2_marker" >/dev/null
+}
+
+is_our_vst3() {
+  grep -q "\"$vst3_class_id\"" "$1/Contents/Resources/moduleinfo.json" 2>/dev/null
+}
+
+is_our_app() {
+  [[ "$(plist_value "$1" CFBundleIdentifier)" == "$host_app_id" ]]
+}
+
+# remove_bundle PATH CHECK: removes the bundle only if CHECK says it is ours.
 remove_bundle() {
-  local path="$1" expected_id="$2" key="${3:-}"
+  local path="$1" check="$2"
   [[ -e "$path" && ! -L "$path" ]] || return 0
-  if [[ "$(plist_value "$path" CFBundleIdentifier)" != "$expected_id" ]] ||
-    { [[ -n "$key" ]] && ! plist_value "$path" "$key" >/dev/null; }; then
+  if ! "$check" "$path"; then
     echo "Skipped $path: it is not from this installer."
     return 0
   fi
-  if [[ "$expected_id" == "$host_app_id" ]]; then
+  if [[ "$check" == is_our_app ]]; then
     pluginkit -r "$path" >/dev/null 2>&1 || true
   fi
-  run_for "$path" rm -rf "$path"
-  report "$path"
+  remove "$path"
 }
 
 # The installer links the other VST2 folders to the one real bundle.
@@ -70,8 +80,14 @@ remove_link() {
     echo "Skipped $path: it does not point to $system_vst2."
     return 0
   fi
-  run_for "$path" rm -f "$path"
-  report "$path"
+  remove "$path"
+}
+
+# The VST2 folders are not standard; the installer makes them for its links.
+remove_empty_folder() {
+  local path="$1"
+  [[ -d "$path" && ! -L "$path" && -z "$(ls -A "$path")" ]] || return 0
+  rmdir "$path" 2>/dev/null || sudo rmdir "$path" 2>/dev/null || true
 }
 
 forget_receipt() {
@@ -84,12 +100,14 @@ echo "Removing @CAMELCRUSHER_PROJECT_TITLE@. macOS may ask for your password."
 remove_link "$system_plugins/VST2/$vst2_name"
 remove_link "$user_plugins/VST2/$vst2_name"
 remove_link "$user_plugins/VST/$vst2_name"
-remove_bundle "$system_plugins/VST/$vst2_name" "$vst2_id" "$vst2_marker"
-remove_bundle "$user_plugins/VST/$vst2_name" "$vst2_id" "$vst2_marker"
-remove_bundle "$system_plugins/VST3/$vst3_name" "$vst3_id"
-remove_bundle "$user_plugins/VST3/$vst3_name" "$vst3_id"
-remove_bundle "$root/Applications/$app_name" "$host_app_id"
-remove_bundle "$HOME/Applications/$app_name" "$host_app_id"
+remove_empty_folder "$system_plugins/VST2"
+remove_empty_folder "$user_plugins/VST2"
+remove_bundle "$system_plugins/VST/$vst2_name" is_our_vst2
+remove_bundle "$user_plugins/VST/$vst2_name" is_our_vst2
+remove_bundle "$system_plugins/VST3/$vst3_name" is_our_vst3
+remove_bundle "$user_plugins/VST3/$vst3_name" is_our_vst3
+remove_bundle "$root/Applications/$app_name" is_our_app
+remove_bundle "$HOME/Applications/$app_name" is_our_app
 
 if [[ "$failed" -eq 0 ]]; then
   forget_receipt "@CAMELCRUSHER_INSTALLER_AU_PKG_IDENTIFIER@"
