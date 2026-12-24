@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Removes everything the CamelCrusher Rebuilt installer added.
+# Shipped on its own in the release zip, so it must not need any other file:
+# CMake fills in the names below (see CMakeLists.txt).
+set -uo pipefail
+
+# Only the tests set this, to work on a disposable copy of the file system.
+root="${CAMELCRUSHER_UNINSTALL_ROOT:-}"
+
+app_name="@CAMELCRUSHER_AU_HOST_APP_INSTALL_NAME@"
+vst3_name="@CAMELCRUSHER_PLUGIN_NAME@.vst3"
+vst2_name="@CAMELCRUSHER_VST2_BUNDLE_NAME@.vst"
+host_app_id="@CAMELCRUSHER_AU_HOST_APP_IDENTIFIER@"
+vst3_id="@CAMELCRUSHER_VST3_BUNDLE_IDENTIFIER@"
+vst2_id="@CAMELCRUSHER_VST2_BUNDLE_IDENTIFIER@"
+vst2_marker="@CAMELCRUSHER_VST2_COMPATIBILITY_MARKER_KEY@"
+
+system_plugins="$root/Library/Audio/Plug-Ins"
+user_plugins="$HOME/Library/Audio/Plug-Ins"
+system_vst2="/Library/Audio/Plug-Ins/VST/$vst2_name"
+failed=0
+
+# The installer runs as root, so what it put outside the home folder can only
+# be removed with administrator rights.
+run_for() {
+  local path="$1"
+  shift
+  case "$path" in
+    "$HOME"/*) "$@" ;;
+    *) sudo "$@" ;;
+  esac
+}
+
+report() {
+  local path="$1"
+  if [[ -e "$path" || -L "$path" ]]; then
+    echo "Could not remove $path" >&2
+    failed=1
+  else
+    echo "Removed $path"
+  fi
+}
+
+plist_value() {
+  /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist" 2>/dev/null
+}
+
+# remove_bundle PATH BUNDLE_ID [KEY]: removes only a bundle with this ID (and,
+# when KEY is given, only if its Info.plist has that key).
+remove_bundle() {
+  local path="$1" expected_id="$2" key="${3:-}"
+  [[ -e "$path" && ! -L "$path" ]] || return 0
+  if [[ "$(plist_value "$path" CFBundleIdentifier)" != "$expected_id" ]] ||
+    { [[ -n "$key" ]] && ! plist_value "$path" "$key" >/dev/null; }; then
+    echo "Skipped $path: it is not from this installer."
+    return 0
+  fi
+  if [[ "$expected_id" == "$host_app_id" ]]; then
+    pluginkit -r "$path" >/dev/null 2>&1 || true
+  fi
+  run_for "$path" rm -rf "$path"
+  report "$path"
+}
+
+# The installer links the other VST2 folders to the one real bundle.
+remove_link() {
+  local path="$1"
+  [[ -L "$path" ]] || return 0
+  if [[ "$(readlink "$path")" != "$system_vst2" ]]; then
+    echo "Skipped $path: it does not point to $system_vst2."
+    return 0
+  fi
+  run_for "$path" rm -f "$path"
+  report "$path"
+}
+
+forget_receipt() {
+  pkgutil --pkg-info "$1" >/dev/null 2>&1 || return 0
+  sudo pkgutil --forget "$1" >/dev/null 2>&1 || failed=1
+}
+
+echo "Removing @CAMELCRUSHER_PROJECT_TITLE@. macOS may ask for your password."
+
+remove_link "$system_plugins/VST2/$vst2_name"
+remove_link "$user_plugins/VST2/$vst2_name"
+remove_link "$user_plugins/VST/$vst2_name"
+remove_bundle "$system_plugins/VST/$vst2_name" "$vst2_id" "$vst2_marker"
+remove_bundle "$user_plugins/VST/$vst2_name" "$vst2_id" "$vst2_marker"
+remove_bundle "$system_plugins/VST3/$vst3_name" "$vst3_id"
+remove_bundle "$user_plugins/VST3/$vst3_name" "$vst3_id"
+remove_bundle "$root/Applications/$app_name" "$host_app_id"
+remove_bundle "$HOME/Applications/$app_name" "$host_app_id"
+
+if [[ "$failed" -eq 0 ]]; then
+  forget_receipt "@CAMELCRUSHER_INSTALLER_AU_PKG_IDENTIFIER@"
+  forget_receipt "@CAMELCRUSHER_INSTALLER_VST2_PKG_IDENTIFIER@"
+  forget_receipt "@CAMELCRUSHER_INSTALLER_VST3_PKG_IDENTIFIER@"
+fi
+
+for backups in "$root/Library/Application Support/CamelCrusherRebuilt/Backups" \
+  "$HOME/Library/Application Support/CamelCrusherRebuilt/Backups"; do
+  if [[ -d "$backups" ]]; then
+    echo "Kept the older plug-ins the installer had moved to $backups"
+  fi
+done
+
+if [[ "$failed" -ne 0 ]]; then
+  echo "Some items could not be removed. Run this again and enter an administrator password." >&2
+  exit 1
+fi
+echo "Done."

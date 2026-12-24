@@ -3,9 +3,11 @@
 Where this fork (`auditive-tokyo/camelcrusher-rebuilt`) stands now. How to build, test and release: `CLAUDE.md`. Compatibility facts and earlier packaging lessons: `docs/LEARNINGS.md`. The 0.7.x work log of the upstream project is in the git history.
 
 ## Status
-- Latest release: v0.8.1 on GitHub Releases. One unsigned, not notarized installer (`.pkg`) with AU, VST2 and VST3, built by CI from the `release` branch.
+- Latest release: v0.8.3 on GitHub Releases. One unsigned, not notarized installer (`.pkg`) with AU, VST2 and VST3, built by CI from the `release` branch.
 - Formats: AU (an AUv3 UI extension inside `/Applications/CamelCrusher Host.app`), VST3, and a VST2 with the legacy identity (`CaCr`, 17 parameters, 20 programs, chunk state) so old Live sets reopen with their settings.
+- Built for macOS 11.0 and later on Apple Silicon (`CAMELCRUSHER_MACOS_MIN_VERSION` sets the deployment target; `tools/validate_macos_package.sh` stops a release built for anything else). Up to 0.8.2 the target was not set, so CI built for macOS 26 only and the AU did not register on older systems. Checked on macOS 15; older versions are untested.
 - Code: the shared core is `src/core` and `include/camelcrusher_recalled`; the format wrappers are `src/modern_au`, `src/modern_vst3` and `src/compat_vst2`; the macOS editor shared by AU and VST3 is `src/shared_ui` (VST2 has its own, `src/compat_vst2/CamelCrusherVst2Editor.mm`).
+- Uninstaller: `packaging/macos/uninstall.command.in`, filled in by CMake so that it runs on its own; `uninstaller_unit` runs the shipped file on a disposable file system. Up to 0.8.2 it needed files from this repo and had no administrator rights, so it removed nothing.
 
 ## DSP From Static Analysis
 - `ModernProcessor` follows the original plug-in's signal path as recovered by static analysis of the original VST2 binary (the original was read, never run). Only the algorithms were re-implemented; no original code or decompiler output is in this repo.

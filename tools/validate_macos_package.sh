@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+source "$(cd "$(dirname "$0")" && pwd)/camelcrusher_metadata.sh"
 package="${1:?Usage: validate_macos_package.sh package.pkg build-directory}"
 build_dir="${2:?Missing build directory}"
 work="$(mktemp -d /tmp/camelcrusher-package-check.XXXXXX)"
@@ -14,6 +15,21 @@ for bundle in "$vst2" "$vst3" "$au"; do
   test -d "$bundle"
   codesign --verify --deep --strict "$bundle"
 done
+
+# Every shipped binary must run on the oldest supported macOS. One built for a
+# newer system installs without an error, but macOS refuses to launch the AU.
+min_version="$(camelcrusher_metadata_value CAMELCRUSHER_MACOS_MIN_VERSION)"
+binary_count=0
+while IFS= read -r binary; do
+  file -b "$binary" | grep -q 'Mach-O' || continue
+  binary_count=$((binary_count + 1))
+  built_for="$(vtool -show-build "$binary" | awk '$1 == "minos" { print $2 }' | sort -u)"
+  if [[ "$built_for" != "$min_version" ]]; then
+    echo "Built for macOS ${built_for:-unknown}, expected $min_version: ${binary#"$work/expanded/"}" >&2
+    exit 1
+  fi
+done < <(find "$vst2" "$vst3" "$au" -type f)
+[[ "$binary_count" -ge 5 ]] || { echo "Expected at least 5 binaries, found $binary_count" >&2; exit 1; }
 
 "$build_dir/vst2_host_contract" "$vst2/Contents/MacOS/CamelCrusher"
 "$build_dir/vst2_editor_smoke" "$vst2/Contents/MacOS/CamelCrusher"

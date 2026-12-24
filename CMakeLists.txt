@@ -2,6 +2,13 @@ cmake_minimum_required(VERSION 3.25)
 
 include(cmake/CamelCrusherMetadata.cmake)
 
+# Without this the binaries require the macOS version of the build machine, and
+# older systems refuse to launch the AU host app. It must come before project().
+if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "${CAMELCRUSHER_MACOS_MIN_VERSION}"
+        CACHE STRING "Oldest macOS version the binaries run on." FORCE)
+endif()
+
 project(CamelCrusherRecalled VERSION ${CAMELCRUSHER_RELEASE_VERSION} LANGUAGES C CXX OBJCXX)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -1090,8 +1097,18 @@ if(APPLE)
     target_compile_options(render_mac_editor_preview PRIVATE "-fobjc-arc")
 endif()
 
+# The uninstaller is shipped on its own, so its names are filled in here.
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/uninstall.command.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/Uninstall CamelCrusher.command"
+    @ONLY
+)
+
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
+    add_test(NAME uninstaller_unit
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_uninstaller.py"
+            "${CMAKE_CURRENT_BINARY_DIR}/Uninstall CamelCrusher.command")
     add_test(NAME installer_aliases_unit
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_installer_aliases.py")
     add_test(
