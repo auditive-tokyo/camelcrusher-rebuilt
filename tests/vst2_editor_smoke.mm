@@ -5,6 +5,7 @@
 
 #include "TestSupport.h"
 #include "KnobEditorChecks.h"
+#include "PresetMenuChecks.h"
 
 namespace {
 
@@ -44,6 +45,21 @@ int main(int argc, char** argv) {
            1);
     CC_CHECK(parent.subviews.count == 1);
     checkMixKnob(parent, [&] { return aeffect->getParameter(aeffect, 10); });
+
+    // Only the 20 programs, as in the original. Old sets can hold programs with
+    // the same name; the menu must still list all of them.
+    char name[] = "Annihilate";
+    aeffect->dispatcher(aeffect, effSetProgram, 0, 5, nullptr, 0.0f);
+    aeffect->dispatcher(aeffect, effSetProgramName, 0, 0, name, 0.0f);
+    aeffect->dispatcher(aeffect, effEditClose, 0, 0, nullptr, 0.0f);
+    CC_CHECK(aeffect->dispatcher(aeffect, effEditOpen, 0, 0, (__bridge void*)parent, 0.0f) == 1);
+    NSPopUpButton* menu = findPresetMenu(parent);
+    CC_CHECK(menu.numberOfItems == 20);
+    for (NSInteger index = 0; index < 20; ++index) {
+      choosePreset(menu, index);
+      CC_CHECK(aeffect->dispatcher(aeffect, effGetProgram, 0, 0, nullptr, 0.0f) == index);
+      CC_CHECK(menu.indexOfSelectedItem == index);
+    }
 
     aeffect->dispatcher(aeffect, effEditClose, 0, 0, nullptr, 0.0f);
     CC_CHECK(parent.subviews.count == 0);

@@ -9,6 +9,7 @@
 
 #include "TestSupport.h"
 #include "KnobEditorChecks.h"
+#include "PresetMenuChecks.h"
 
 int main(int argc, char** argv) {
   @autoreleasepool {
@@ -31,6 +32,17 @@ int main(int argc, char** argv) {
            Steinberg::kResultOk);
     CC_CHECK(parent.subviews.count == 1);
     checkMixKnob(parent, [&] { return controller->getParamNormalized(10); });
+
+    // Current State and the 20 factory presets, each of which can be chosen.
+    NSPopUpButton* menu = findPresetMenu(parent);
+    CC_CHECK(menu.numberOfItems == 21);
+    CC_CHECK([[menu itemTitleAtIndex:0] isEqualToString:@"Current State"]);
+    CC_CHECK([[menu itemTitleAtIndex:1] isEqualToString:@"Annihilate"]);
+    for (NSInteger index = 20; index >= 0; --index) {
+      choosePreset(menu, index);
+      CC_CHECK(menu.numberOfItems == 21);
+      CC_CHECK(menu.indexOfSelectedItem == index);
+    }
 
     Steinberg::ViewRect rect{};
     CC_CHECK(view->getSize(&rect) == Steinberg::kResultTrue);

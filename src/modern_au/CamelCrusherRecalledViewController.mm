@@ -43,15 +43,19 @@ CamelCrusherMacEditorState makeEditorState(
     state.control_values[index] = parameter != nil ? parameter.value : 0.0F;
   }
 
-  NSString* current_title =
-      audio_unit.currentPreset != nil ? audio_unit.currentPreset.name : @"Current State";
+  // The first entry stands for "no factory preset". A factory preset has its
+  // own entry below, so its name must not be repeated here.
+  AUAudioUnitPreset* current_preset = audio_unit.currentPreset;
+  NSString* current_title = current_preset != nil && current_preset.number < 0
+                                ? current_preset.name
+                                : @"Current State";
   state.program_names.emplace_back(current_title.UTF8String ?: "Current State");
   for (AUAudioUnitPreset* preset in audio_unit.factoryPresets) {
     state.program_names.emplace_back(preset.name.UTF8String ?: "Factory Preset");
   }
 
-  if (audio_unit.currentPreset != nil && audio_unit.currentPreset.number >= 0) {
-    state.selected_program_index = audio_unit.currentPreset.number + 1;
+  if (current_preset != nil && current_preset.number >= 0) {
+    state.selected_program_index = current_preset.number + 1;
   } else {
     state.selected_program_index = 0;
   }
@@ -320,6 +324,8 @@ class CamelCrusherRecalledUIViewAdapter final
       [parameter setValue:edit.normalized_value originator:_parameterObserverToken];
     }
   }
+  // Our own observer is not told about our own edits.
+  [self syncFromAudioUnit];
 }
 
 @end

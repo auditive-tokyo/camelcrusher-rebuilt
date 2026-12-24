@@ -129,6 +129,11 @@ camelcrusher_runtime_bridge_runtime_select_legacy_preset(
     size_t program_index,
     int adopt_preset_state);
 
+// Back to "Current State": no preset is selected and the sound stays as it is.
+CAMELCRUSHER_RUNTIME_BRIDGE_API void
+camelcrusher_runtime_bridge_runtime_clear_selected_legacy_preset(
+    CamelCrusherRuntimeBridgeRuntime* runtime);
+
 CAMELCRUSHER_RUNTIME_BRIDGE_API int
 camelcrusher_runtime_bridge_runtime_import_legacy_chunk(
     CamelCrusherRuntimeBridgeRuntime* runtime,

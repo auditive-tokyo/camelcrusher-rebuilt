@@ -732,6 +732,13 @@ NSInteger normalizedUserPresetNumber(const NSInteger preset_number) {
 
 - (void)setCurrentPreset:(AUAudioUnitPreset* _Nullable)currentPreset {
   if (currentPreset == nil) {
+    if (self.currentPreset == nil) {
+      return;
+    }
+    [self willChangeValueForKey:@"currentPreset"];
+    _currentUserPreset = nil;
+    camelcrusher_runtime_bridge_runtime_clear_selected_legacy_preset(_runtime);
+    [self didChangeValueForKey:@"currentPreset"];
     return;
   }
 

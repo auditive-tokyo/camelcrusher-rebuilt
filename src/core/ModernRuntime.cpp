@@ -281,7 +281,7 @@ void ModernPluginRuntime::clearSelectedLegacyPreset() {
   state_.selected_legacy_program_index.reset();
   state_.selected_legacy_program_name.clear();
   refreshSelectedProgramDiagnostics();
-  processor_.reset();
+  // The settings do not change, so the processor keeps running as it is.
 }
 
 bool ModernPluginRuntime::selectLegacyPreset(const std::size_t program_index,
