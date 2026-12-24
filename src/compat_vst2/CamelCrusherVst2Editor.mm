@@ -226,6 +226,15 @@ NSAttributedString* styledProgramTitle(NSString* title) {
                                          }];
 }
 
+// addItemWithTitle: removes an existing item with the same title, which would
+// shift every entry after it. Preset names can repeat, so add under a title no
+// preset has and rename.
+void addProgramItem(NSPopUpButton* popup, NSString* title) {
+  [popup addItemWithTitle:@"\u200B"];
+  popup.lastItem.title = title;
+  popup.lastItem.attributedTitle = styledProgramTitle(title);
+}
+
 }  // namespace
 
 @implementation CamelCrusherKnobControl {
@@ -836,10 +845,7 @@ class CamelCrusherVst2EditorView final : public AEffEditor,
       if (!effect_.getProgramNameIndexed(0, program, buffer)) {
         std::snprintf(buffer, sizeof(buffer), "Program %d", program + 1);
       }
-      NSString* title = [NSString stringWithUTF8String:buffer];
-      [preset_popup_ addItemWithTitle:title];
-      NSMenuItem* item = preset_popup_.lastItem;
-      item.attributedTitle = styledProgramTitle(title);
+      addProgramItem(preset_popup_, [NSString stringWithUTF8String:buffer]);
     }
 
     const auto current_program = effect_.getProgram();

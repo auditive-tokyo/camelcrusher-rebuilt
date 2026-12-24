@@ -287,6 +287,13 @@ int camelcrusher_runtime_bridge_runtime_select_legacy_preset(
              : 0;
 }
 
+void camelcrusher_runtime_bridge_runtime_clear_selected_legacy_preset(
+    CamelCrusherRuntimeBridgeRuntime* runtime) {
+  if (runtime != nullptr) {
+    runtime->runtime.clearSelectedLegacyPreset();
+  }
+}
+
 int camelcrusher_runtime_bridge_runtime_import_legacy_chunk(
     CamelCrusherRuntimeBridgeRuntime* runtime,
     const uint8_t* chunk_bytes,

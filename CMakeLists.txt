@@ -965,6 +965,15 @@ if(APPLE)
 
     add_test(NAME modern_au_smoke COMMAND modern_au_smoke)
 
+    add_executable(modern_au_editor_smoke tests/modern_au_editor_smoke.mm)
+    target_include_directories(modern_au_editor_smoke PRIVATE src/modern_au)
+    target_link_libraries(modern_au_editor_smoke PRIVATE camelcrusher_modern_au
+        ${FOUNDATION_FRAMEWORK} ${AVFOUNDATION_FRAMEWORK} ${AUDIOTOOLBOX_FRAMEWORK}
+        ${APPKIT_FRAMEWORK} ${COREAUDIOKIT_FRAMEWORK})
+    target_compile_options(modern_au_editor_smoke PRIVATE "-fobjc-arc")
+    target_link_options(modern_au_editor_smoke PRIVATE "-Wl,-rpath,@loader_path")
+    add_test(NAME modern_au_editor_smoke COMMAND modern_au_editor_smoke)
+
     add_executable(au_stereo_contract tests/au_stereo_contract.mm)
     target_link_libraries(au_stereo_contract PRIVATE camelcrusher_modern_au
         ${FOUNDATION_FRAMEWORK} ${AVFOUNDATION_FRAMEWORK} ${AUDIOTOOLBOX_FRAMEWORK})

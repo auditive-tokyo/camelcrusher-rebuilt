@@ -1,4 +1,8 @@
-"""Runs the shipped uninstaller (argument 1) on a disposable file system."""
+"""Runs the shipped uninstaller (argument 1) on a disposable file system.
+
+The release script also passes the installer payloads (argument 2), so that the
+uninstaller is checked against the bundles that are really shipped.
+"""
 import os
 import pathlib
 import plistlib
@@ -9,6 +13,7 @@ import tempfile
 import unittest
 
 SCRIPT = pathlib.Path(sys.argv.pop(1)).resolve()
+PAYLOADS = pathlib.Path(sys.argv.pop(1)).resolve() if len(sys.argv) > 1 else None
 VST2_LINK_TARGET = "/Library/Audio/Plug-Ins/VST/CamelCrusher.vst"
 MARKER = {"CamelCrusherRebuiltCompatibilityBuild": True}
 
@@ -45,22 +50,39 @@ class Uninstaller(unittest.TestCase):
             plistlib.dump({"CFBundleIdentifier": identifier, **(extra or {})}, stream)
         return path
 
+    def vst3(self, path, class_id="E1DB144BBE744A7CAD98C7380690B8DB"):
+        # As built: no identifier in Info.plist, the class ID in moduleinfo.json.
+        self.bundle(path, "")
+        (path / "Contents/Resources").mkdir()
+        (path / "Contents/Resources/moduleinfo.json").write_text(f'{{"CID": "{class_id}",}}')
+        return path
+
     def link(self, path, target=VST2_LINK_TARGET):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.symlink_to(target)
         return path
 
     def install(self):
-        return [
-            self.bundle(self.root / "Applications/CamelCrusher Host.app",
-                        "dev.rivet.camelcrusher-recalled.host"),
-            self.bundle(self.system / "VST3/CamelCrusher.vst3",
-                        "dev.rivet.camelcrusher-recalled.vst3"),
-            self.bundle(self.system / "VST/CamelCrusher.vst",
-                        "com.camelaudio.vst.CamelCrusher", MARKER),
+        links = [
             self.link(self.system / "VST2/CamelCrusher.vst"),
             self.link(self.user / "VST/CamelCrusher.vst"),
             self.link(self.user / "VST2/CamelCrusher.vst"),
+        ]
+        if PAYLOADS:
+            for part in ("au", "vst2", "vst3"):
+                shutil.copytree(PAYLOADS / part, self.root, symlinks=True, dirs_exist_ok=True)
+            bundles = [self.root / "Applications/CamelCrusher Host.app",
+                       self.system / "VST3/CamelCrusher.vst3",
+                       self.system / "VST/CamelCrusher.vst"]
+            for path in bundles:
+                self.assertTrue(path.is_dir(), path)
+            return bundles + links
+        return links + [
+            self.bundle(self.root / "Applications/CamelCrusher Host.app",
+                        "dev.rivet.camelcrusher-recalled.host"),
+            self.vst3(self.system / "VST3/CamelCrusher.vst3"),
+            self.bundle(self.system / "VST/CamelCrusher.vst",
+                        "com.camelaudio.vst.CamelCrusher", MARKER),
         ]
 
     def run_script(self):
@@ -77,17 +99,19 @@ class Uninstaller(unittest.TestCase):
         for path in installed:
             self.assertFalse(os.path.lexists(path), path)
         self.assertTrue(other.exists())
+        self.assertFalse((self.system / "VST2").exists())
+        self.assertFalse((self.user / "VST2").exists())
         self.assertEqual(len(self.forgotten.read_text().split()), 3)
         # Administrator rights for the system folders only.
         log = self.sudo_log.read_text()
-        self.assertEqual(log.count(str(self.root)), 4)
+        self.assertGreaterEqual(log.count(str(self.root)), 4)
         self.assertNotIn(str(self.home), log)
 
     def test_keeps_what_is_not_ours(self):
         # The original plug-in has the same VST2 bundle ID, but not our marker.
         kept = [
             self.bundle(self.system / "VST/CamelCrusher.vst", "com.camelaudio.vst.CamelCrusher"),
-            self.bundle(self.system / "VST3/CamelCrusher.vst3", "com.example.other"),
+            self.vst3(self.system / "VST3/CamelCrusher.vst3", "0" * 32),
             self.link(self.user / "VST/CamelCrusher.vst", "/somewhere/else.vst"),
         ]
         result = self.run_script()
@@ -95,6 +119,16 @@ class Uninstaller(unittest.TestCase):
         for path in kept:
             self.assertTrue(os.path.lexists(path), path)
         self.assertEqual(result.stdout.count("Skipped"), 3)
+
+    def test_folder_in_home_owned_by_root(self):
+        # Installers up to 0.8.3 made ~/Library/Audio/Plug-Ins/VST2 as root.
+        self.install()
+        folder = self.user / "VST2"
+        folder.chmod(0o555)
+        self.tool("sudo", f'[ -d "{folder}" ] && chmod 755 "{folder}"; exec "$@"')
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(folder.exists())
 
     def test_reports_a_failure(self):
         self.install()

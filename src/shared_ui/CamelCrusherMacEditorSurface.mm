@@ -265,6 +265,15 @@ NSAttributedString* styledProgramTitle(NSString* title) {
                                          }];
 }
 
+// addItemWithTitle: removes an existing item with the same title, which would
+// shift every entry after it. Preset names can repeat, so add under a title no
+// preset has and rename.
+void addProgramItem(NSPopUpButton* popup, NSString* title) {
+  [popup addItemWithTitle:@"\u200B"];
+  popup.lastItem.title = title;
+  popup.lastItem.attributedTitle = styledProgramTitle(title);
+}
+
 NSRect scaledRect(const CGFloat scale_x,
                   const CGFloat scale_y,
                   const CGFloat offset_x,
@@ -674,17 +683,13 @@ struct CamelCrusherMacEditorSurface::Impl : CamelCrusherMacEditorPanelOwner {
                           const NSInteger selected_program_index) {
     [preset_popup_ removeAllItems];
     if (program_names.empty()) {
-      [preset_popup_ addItemWithTitle:@"Current State"];
-      preset_popup_.lastItem.attributedTitle =
-          styledProgramTitle(@"Current State");
+      addProgramItem(preset_popup_, @"Current State");
       [preset_popup_ selectItemAtIndex:0];
       return;
     }
 
     for (const auto& name : program_names) {
-      NSString* title = [NSString stringWithUTF8String:name.c_str()];
-      [preset_popup_ addItemWithTitle:title];
-      preset_popup_.lastItem.attributedTitle = styledProgramTitle(title);
+      addProgramItem(preset_popup_, [NSString stringWithUTF8String:name.c_str()]);
     }
 
     const NSInteger clamped_index =

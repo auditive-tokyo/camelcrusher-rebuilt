@@ -3,11 +3,11 @@
 Where this fork (`auditive-tokyo/camelcrusher-rebuilt`) stands now. How to build, test and release: `CLAUDE.md`. Compatibility facts and earlier packaging lessons: `docs/LEARNINGS.md`. The 0.7.x work log of the upstream project is in the git history.
 
 ## Status
-- Latest release: v0.8.3 on GitHub Releases. One unsigned, not notarized installer (`.pkg`) with AU, VST2 and VST3, built by CI from the `release` branch.
+- Latest release: v0.8.4 on GitHub Releases. One unsigned, not notarized installer (`.pkg`) with AU, VST2 and VST3, built by CI from the `release` branch.
 - Formats: AU (an AUv3 UI extension inside `/Applications/CamelCrusher Host.app`), VST3, and a VST2 with the legacy identity (`CaCr`, 17 parameters, 20 programs, chunk state) so old Live sets reopen with their settings.
 - Built for macOS 11.0 and later on Apple Silicon (`CAMELCRUSHER_MACOS_MIN_VERSION` sets the deployment target; `tools/validate_macos_package.sh` stops a release built for anything else). Up to 0.8.2 the target was not set, so CI built for macOS 26 only and the AU did not register on older systems. Checked on macOS 15; older versions are untested.
 - Code: the shared core is `src/core` and `include/camelcrusher_recalled`; the format wrappers are `src/modern_au`, `src/modern_vst3` and `src/compat_vst2`; the macOS editor shared by AU and VST3 is `src/shared_ui` (VST2 has its own, `src/compat_vst2/CamelCrusherVst2Editor.mm`).
-- Uninstaller: `packaging/macos/uninstall.command.in`, filled in by CMake so that it runs on its own; `uninstaller_unit` runs the shipped file on a disposable file system. Up to 0.8.2 it needed files from this repo and had no administrator rights, so it removed nothing.
+- Uninstaller: `packaging/macos/uninstall.command.in`, filled in by CMake so that it runs on its own; `uninstaller_unit` runs it on a disposable file system, and the release script runs the same test on the real payloads. Up to 0.8.2 it removed nothing; the one from 0.8.3 leaves the VST3 (its `Info.plist` has no identifier, so it is now recognised by class ID) and links in a root-owned `~/Library/Audio/Plug-Ins/VST2`.
 
 ## DSP From Static Analysis
 - `ModernProcessor` follows the original plug-in's signal path as recovered by static analysis of the original VST2 binary (the original was read, never run). Only the algorithms were re-implemented; no original code or decompiler output is in this repo.
@@ -24,6 +24,7 @@ Where this fork (`auditive-tokyo/camelcrusher-rebuilt`) stands now. How to build
 
 ## Factory Presets
 - The built-in bank (`src/core/DefaultLegacyFactoryBank.cpp`) is byte for byte the original factory bank (`CamelCrusherPresetsA.fxb` from the original installer). Upstream had taken it from a saved Live set, where two presets had been edited: American Crunch had Mix 0 (so it played the dry signal only) and British Clean Mix 0.615. 0.8.2 restores Mix 1.0 for both, as in the original; `modern_runtime_smoke` checks the Mix of every preset.
+- Preset menu: AU and VST3 list `Current State` (no preset selected, sound unchanged) and the 20 presets. VST2 lists only the 20 programs, as the original does: a host always has one of them selected and edits are stored in it, and old sets depend on that. `NSPopUpButton addItemWithTitle:` drops an existing item with the same title, so the menus are filled with `addProgramItem`; before 0.8.4 this hid the first preset in the AU.
 
 ## Open Items
 - No A/B against the original: there is no Intel Mac here to run it. Parity rests on reading the binary and on listening.

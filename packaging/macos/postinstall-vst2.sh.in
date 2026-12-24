@@ -41,6 +41,9 @@ if [[ -d "$canonical_bundle" ]]; then
   if [[ -n "$console_home" && -d "$console_home" ]]; then
     for format in VST VST2; do
       link="$console_home/Library/Audio/Plug-Ins/$format/@CAMELCRUSHER_VST2_BUNDLE_NAME@.vst"
+      # This script runs as root. Make the folder as the user, who could not add
+      # or remove plug-ins in it otherwise.
+      sudo -u "$console_user" mkdir -p "$(dirname "$link")"
       ensure_symlink "$canonical_bundle" "$link" "$console_home/Library/Application Support/CamelCrusherRebuilt/Backups"
       chown -h "$console_user":staff "$link"
     done
