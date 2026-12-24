@@ -1097,8 +1097,18 @@ if(APPLE)
     target_compile_options(render_mac_editor_preview PRIVATE "-fobjc-arc")
 endif()
 
+# The uninstaller is shipped on its own, so its names are filled in here.
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/uninstall.command.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/Uninstall CamelCrusher.command"
+    @ONLY
+)
+
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
+    add_test(NAME uninstaller_unit
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_uninstaller.py"
+            "${CMAKE_CURRENT_BINARY_DIR}/Uninstall CamelCrusher.command")
     add_test(NAME installer_aliases_unit
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_installer_aliases.py")
     add_test(

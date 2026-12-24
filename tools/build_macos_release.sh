@@ -196,7 +196,8 @@ sed \
   -e "s|@CAMELCRUSHER_VST2_LEGACY_VERSION_STRING@|$(metadata_value CAMELCRUSHER_VST2_LEGACY_VERSION_STRING)|g" \
   "$repo_root/packaging/macos/Distribution.xml.in" >"$distribution_path"
 
-cp "$repo_root/tools/uninstall_camelcrusher.sh" "$stage_dir/Uninstall CamelCrusher.command"
+# Filled in by CMake and tested by uninstaller_unit.
+cp "$build_dir/Uninstall CamelCrusher.command" "$stage_dir/Uninstall CamelCrusher.command"
 chmod +x "$stage_dir/Uninstall CamelCrusher.command"
 
 productbuild \

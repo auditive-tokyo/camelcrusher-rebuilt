@@ -105,6 +105,13 @@ jobs:
                - **VST2** — for reopening older sessions (in Ableton Live, turn on *Use VST2 Plug-in System Folders*)
             5. Open your DAW and rescan plug-ins if needed.
 
+            ### Uninstall
+
+            Quit your DAW, unzip `CamelCrusher-Rebuilt-${{ steps.version.outputs.version }}-Uninstall.zip` in your Downloads folder and run this in Terminal. It asks for your password.
+            ```
+            bash ~/Downloads/"Uninstall CamelCrusher.command"
+            ```
+
             ### What's changed?
 
             ${{ steps.changelog.outputs.changelog }}
