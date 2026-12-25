@@ -1,0 +1,98 @@
+name: Retry When No Runner
+
+# GitHub gives up on a job after 15 minutes when no macOS runner is free. This
+# reruns such a run until it gets one. A run that failed for any other reason,
+# was cancelled, or has a newer run after it is left alone.
+
+on:
+  workflow_run:
+    workflows: ["Release", "Quality Check"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "ID of the run to keep rerunning"
+        required: true
+
+concurrency:
+  group: retry-${{ github.event.workflow_run.id || inputs.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    name: Rerun until a runner is free
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+    steps:
+      - name: Watch and rerun
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          # GitHub allows 50 attempts per run; a job here may last 6 hours.
+          MAX_ATTEMPT: 45
+          WATCH_SECONDS: 18000
+          POLL_SECONDS: 30
+        run: |
+          set -uo pipefail
+          api() { gh api "repos/$GH_REPO/$1" --jq "$2"; }
+
+          # True if every job that did not pass was never given a runner.
+          no_runner() {
+            local jobs id messages
+            jobs=$(api "actions/runs/$RUN_ID/jobs?per_page=100" \
+              '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .id') || return 2
+            [[ -n "$jobs" ]] || return 1
+            for id in $jobs; do
+              messages=$(api "check-runs/$id/annotations" '.[].message') || return 2
+              grep -q "not acquired by Runner" <<<"$messages" || return 1
+            done
+          }
+
+          refused=0
+          while (( SECONDS < WATCH_SECONDS )); do
+            run=$(api "actions/runs/$RUN_ID" \
+              '[.status, (.conclusion // "-"), .run_attempt, .workflow_id, .head_branch] | join(" ")') \
+              || { sleep "$POLL_SECONDS"; continue; }
+            read -r state conclusion attempt workflow branch <<<"$run"
+            if [[ "$state" != completed ]]; then
+              sleep "$POLL_SECONDS"; continue
+            fi
+            if [[ "$conclusion" != failure ]]; then
+              echo "Attempt $attempt ended: $conclusion."; exit 0
+            fi
+
+            result=0; no_runner || result=$?
+            if (( result == 2 )); then
+              sleep "$POLL_SECONDS"; continue
+            elif (( result == 1 )); then
+              echo "Attempt $attempt failed for another reason; not rerunning."; exit 0
+            fi
+
+            latest=$(api "actions/workflows/$workflow/runs?branch=$branch&per_page=1" '.workflow_runs[0].id') \
+              || { sleep "$POLL_SECONDS"; continue; }
+            if [[ "$latest" != "$RUN_ID" ]]; then
+              echo "Run $latest is newer; not rerunning."; exit 0
+            fi
+            if (( attempt >= MAX_ATTEMPT )); then
+              echo "::error::No runner after $attempt attempts."; exit 1
+            fi
+
+            echo "Attempt $attempt got no runner; rerunning."
+            sleep "$POLL_SECONDS"
+            if gh run rerun "$RUN_ID" --failed; then
+              refused=0
+            elif (( ++refused >= 5 )); then
+              echo "::error::GitHub refused to rerun the run."; exit 1
+            fi
+            sleep "$POLL_SECONDS"
+          done
+
+          echo "Still waiting; a new job takes over."
+          gh workflow run retry-when-no-runner.yml --ref "$DEFAULT_BRANCH" -f run_id="$RUN_ID"

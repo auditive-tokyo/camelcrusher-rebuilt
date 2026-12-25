@@ -32,4 +32,4 @@ Where this fork (`auditive-tokyo/camelcrusher-rebuilt`) stands now. How to build
 - Old-set recall is verified on one instance of one Live set (Catalyst). More fixtures from other sets would raise confidence.
 - Installer receipts still list AppleDouble-style `._*` entries (see `docs/LEARNINGS.md`).
 - The VST3 bundle's `Info.plist` has empty version strings (`CFBundleShortVersionString`, `CFBundleVersion`).
-- Quality Check and Release need GitHub's macOS arm64 runners. When none is free, the job is cancelled after 15 minutes in the queue; rerun it later.
+- Quality Check and Release need GitHub's macOS arm64 runners. When none is free, the job is cancelled after 15 minutes in the queue; `retry-when-no-runner.yml` then reruns it until it gets one.
