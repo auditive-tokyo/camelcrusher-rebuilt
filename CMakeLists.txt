@@ -887,9 +887,38 @@ if(APPLE)
         PRIVATE
             ${FOUNDATION_FRAMEWORK}
             ${APPKIT_FRAMEWORK}
+            ${AUDIOTOOLBOX_FRAMEWORK}
     )
 
     target_compile_options(camelcrusher_modern_au_host_app PRIVATE "-fobjc-arc")
+    target_compile_definitions(camelcrusher_modern_au_host_app PRIVATE
+        CAMELCRUSHER_AU_COMPONENT_TYPE="${CAMELCRUSHER_AU_COMPONENT_TYPE}"
+        CAMELCRUSHER_AU_COMPONENT_SUBTYPE="${CAMELCRUSHER_AU_COMPONENT_SUBTYPE}"
+        CAMELCRUSHER_COMPANY_CODE="${CAMELCRUSHER_COMPANY_CODE}"
+        CAMELCRUSHER_AU_HOST_CHECK_SECONDS=2
+        CAMELCRUSHER_AU_HOST_GIVE_UP_SECONDS=30
+    )
+
+    # The same app outside its bundle, so that running it registers nothing:
+    # once looking for an Apple unit that is always there (it must quit long
+    # before it gives up), once for a unit that does not exist.
+    function(add_host_app_quit_test name subtype manufacturer give_up)
+        add_executable(${name} src/modern_au/CamelCrusherRecalledHostMain.mm)
+        target_link_libraries(${name} PRIVATE
+            ${FOUNDATION_FRAMEWORK} ${APPKIT_FRAMEWORK} ${AUDIOTOOLBOX_FRAMEWORK})
+        target_compile_options(${name} PRIVATE "-fobjc-arc")
+        target_compile_definitions(${name} PRIVATE
+            CAMELCRUSHER_AU_COMPONENT_TYPE="aufx"
+            CAMELCRUSHER_AU_COMPONENT_SUBTYPE="${subtype}"
+            CAMELCRUSHER_COMPANY_CODE="${manufacturer}"
+            CAMELCRUSHER_AU_HOST_CHECK_SECONDS=0.2
+            CAMELCRUSHER_AU_HOST_GIVE_UP_SECONDS=${give_up}
+        )
+        add_test(NAME ${name} COMMAND ${name})
+        set_tests_properties(${name} PROPERTIES TIMEOUT 30)
+    endfunction()
+    add_host_app_quit_test(au_host_app_quits_when_registered "lpas" "appl" 600)
+    add_host_app_quit_test(au_host_app_quits_when_not_registered "zzzz" "zzzz" 1)
 
     set_target_properties(camelcrusher_modern_au_host_app PROPERTIES
         OUTPUT_NAME "${CAMELCRUSHER_AU_HOST_APP_EXECUTABLE}"
