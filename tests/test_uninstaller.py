@@ -7,6 +7,7 @@ import os
 import pathlib
 import plistlib
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -129,6 +130,33 @@ class Uninstaller(unittest.TestCase):
         result = self.run_script()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(folder.exists())
+
+    def running_app(self, folder):
+        # A stand-in process with the command line of the opened app.
+        name = f"{folder}/CamelCrusher Host.app/Contents/MacOS/CamelCrusherHost"
+        process = subprocess.Popen([name, "60"], executable="/bin/sleep")
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        return process
+
+    def test_quits_the_running_app(self):
+        self.install()
+        running = self.running_app(self.root / "Applications")
+        self.assertEqual(self.run_script().returncode, 0)
+        self.assertEqual(running.wait(timeout=5), -signal.SIGTERM)
+
+    def test_quits_the_app_when_its_files_are_already_gone(self):
+        running = self.running_app(self.root / "Applications")
+        self.assertEqual(self.run_script().returncode, 0)
+        self.assertEqual(running.wait(timeout=5), -signal.SIGTERM)
+
+    def test_leaves_other_running_apps(self):
+        self.bundle(self.root / "Applications/CamelCrusher Host.app", "com.example.other")
+        others = [self.running_app(self.root / "Applications"),
+                  self.running_app(self.root / "Elsewhere")]
+        self.assertEqual(self.run_script().returncode, 0)
+        for process in others:
+            self.assertIsNone(process.poll())
 
     def test_reports_a_failure(self):
         self.install()

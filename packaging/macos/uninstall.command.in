@@ -72,6 +72,16 @@ remove_bundle() {
   remove "$path"
 }
 
+# Up to 0.8.4 the app the installer opened kept running, without a window or a
+# Dock icon to quit it by, and even after its files were gone.
+quit_app() {
+  local path="$1"
+  if [[ -e "$path" ]] && ! is_our_app "$path"; then
+    return 0
+  fi
+  pkill -f "^$path/Contents/MacOS/" >/dev/null 2>&1 || true
+}
+
 # The installer links the other VST2 folders to the one real bundle.
 remove_link() {
   local path="$1"
@@ -106,8 +116,10 @@ remove_bundle "$system_plugins/VST/$vst2_name" is_our_vst2
 remove_bundle "$user_plugins/VST/$vst2_name" is_our_vst2
 remove_bundle "$system_plugins/VST3/$vst3_name" is_our_vst3
 remove_bundle "$user_plugins/VST3/$vst3_name" is_our_vst3
-remove_bundle "$root/Applications/$app_name" is_our_app
-remove_bundle "$HOME/Applications/$app_name" is_our_app
+for app in "$root/Applications/$app_name" "$HOME/Applications/$app_name"; do
+  quit_app "$app"
+  remove_bundle "$app" is_our_app
+done
 
 if [[ "$failed" -eq 0 ]]; then
   forget_receipt "@CAMELCRUSHER_INSTALLER_AU_PKG_IDENTIFIER@"
