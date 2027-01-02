@@ -142,8 +142,8 @@ ModernProcessingControls modernProcessingControlsFromState(
       clampModernNormalizedValue(state.state.mm_filter_res);
 
   controls.compressor_amount =
-      std::min(clampModernNormalizedValue(state.state.compress_amount),
-               kCompressorMaximumAmount);
+      kCompressorMaximumAmount *
+      clampModernNormalizedValue(state.state.compress_amount);
   controls.compressor_phat_enabled =
       normalizedToSwitch(clampModernNormalizedValue(state.state.compress_mode)) >
       0.5F;
@@ -430,7 +430,8 @@ void ModernProcessor::reset() {
 
 void ModernProcessor::setRampTargets(const ModernPluginState& state,
                                      const ModernProcessingControls& controls) {
-  const auto amount = clampModernNormalizedValue(state.state.compress_amount);
+  const auto amount = kCompressorMaximumAmount *
+    clampModernNormalizedValue(state.state.compress_amount);
   const auto volume = clampModernNormalizedValue(state.state.master_volume);
   if (!has_ramp_values_) {
     // After a reset the knobs start where they are, without a ramp.
