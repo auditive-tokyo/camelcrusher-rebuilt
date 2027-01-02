@@ -480,6 +480,32 @@ int main() {
   CC_CHECK(peakMagnitude(phat_left) <= 1.0F);
   CC_CHECK(peakMagnitude(phat_right) <= 1.0F);
 
+  // The Amount knob spans 0..0.99, as in the original, so the input gain is
+  // 1 / (1 - 0.99 * knob). A level far below the knee shows that gain alone.
+  for (const auto phat : {0.0F, 1.0F}) {
+    for (const auto knob : {0.0F, 0.5F, 0.91F, 0.99F, 1.0F}) {
+      processor.reset();
+      ModernPluginState amount_state = smooth_compressor_state;
+      amount_state.state.compress_amount = knob;
+      amount_state.state.compress_mode = phat;
+      amount_state.state.master_volume = 1.0F;
+      warm_up(amount_state);
+
+      constexpr float kQuietLevel = 0.0001F;
+      std::vector<float> quiet_left(64, kQuietLevel);
+      std::vector<float> quiet_right(64, kQuietLevel);
+      processor.processBlock(ModernAudioBlock{.left = quiet_left, .right = quiet_right},
+                             amount_state);
+
+      const auto expected_gain = 1.0F / (1.0F - 0.99F * knob);
+      const auto tolerance = expected_gain * 0.001F;
+      CC_CHECK(nearlyEqual(quiet_left.back() / kQuietLevel, expected_gain, tolerance));
+      CC_CHECK(nearlyEqual(quiet_right.back() / kQuietLevel, expected_gain, tolerance));
+      CC_CHECK(nearlyEqual(modernProcessingControlsFromState(amount_state).compressor_amount,
+                           0.99F * knob));
+    }
+  }
+
   std::cout << "Modern processor smoke test passed\n";
   return 0;
 }
