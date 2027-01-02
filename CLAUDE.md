@@ -41,4 +41,6 @@ JUCE は使っていない。形式ごとのラッパー（`src/modern_vst3`、`
   - 解析する範囲は `sonar-project.properties`（`src`、`include`、`tests`。同梱の SDK は除く）。リポジトリの secret `SONAR_TOKEN` が要る。
 - `create-pr.yml`：`main` に出荷物（`src`、`include`、`cmake`、`packaging`、`CMakeLists.txt`）の変更が入ると、`main` → `release` の PR を作る（変更点の一覧つき）。
 - `release.yml`：`release` への push で `tools/build_macos_release.sh` を走らせ、インストーラ（.pkg）、アンインストーラ、SHA256SUMS を GitHub Release（タグ `v<バージョン>`）に上げる。
+- `retry-when-no-runner.yml`：`Release` と `Quality Check` が、macOS のマシンに空きがなくて打ち切られたときだけ、空くまで再実行を繰り返す（ubuntu で動く）。
+  - ほかの理由の失敗、キャンセル、同じブランチに新しい実行があるときは、再実行しない。止めたいときは、待っている実行をキャンセルする。
 - バージョンは `cmake/CamelCrusherMetadata.cmake` の `CAMELCRUSHER_RELEASE_VERSION` と `CAMELCRUSHER_RELEASE_BUILD`。リリースのたびに上げる（タグが重なるため）。

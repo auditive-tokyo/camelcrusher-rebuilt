@@ -1,0 +1,69 @@
+name: Retry When No Runner
+
+# GitHub gives up on a job after 15 minutes when no macOS runner is free. This
+# reruns such a run once; if the new attempt gets no runner either, it is called
+# again. A run that failed for any other reason, was cancelled, or has a newer
+# run after it is left alone.
+
+on:
+  workflow_run:
+    workflows: ["Release", "Quality Check"]
+    types: [completed]
+
+jobs:
+  retry:
+    name: Rerun if no runner was free
+    # GitHub allows 50 attempts per run.
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 45
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+    steps:
+      - name: Check why it failed and rerun
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          PAUSE_SECONDS: 30
+        run: |
+          set -euo pipefail
+          # Tries again, as one failed request would end the chain of reruns.
+          try() {
+            local n
+            for n in 1 2 3 4; do
+              "$@" && return 0
+              sleep "$PAUSE_SECONDS"
+            done
+            "$@"
+          }
+          api() { try gh api --method GET "repos/$GH_REPO/$1" "${@:2}"; }
+
+          # Every job that did not pass must never have been given a runner.
+          jobs=$(api "actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" -F per_page=100 \
+            --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .id')
+          [[ -n "$jobs" ]] || { echo "No failed job found; not rerunning."; exit 0; }
+          for id in $jobs; do
+            messages=$(api "check-runs/$id/annotations" --jq '.[].message')
+            if ! grep -q "not acquired by Runner" <<<"$messages"; then
+              echo "Attempt $ATTEMPT failed for another reason; not rerunning."; exit 0
+            fi
+          done
+
+          sleep "$PAUSE_SECONDS"
+          latest=$(api "actions/workflows/$WORKFLOW_ID/runs" -f branch="$BRANCH" -F per_page=1 \
+            --jq '.workflow_runs[0].id')
+          if [[ "$latest" != "$RUN_ID" ]]; then
+            echo "Run $latest is newer; not rerunning."; exit 0
+          fi
+          current=$(api "actions/runs/$RUN_ID" --jq '.run_attempt')
+          if [[ "$current" != "$ATTEMPT" ]]; then
+            echo "Attempt $current was already started."; exit 0
+          fi
+          try gh run rerun "$RUN_ID" --failed
+          echo "Attempt $ATTEMPT got no runner; started another."

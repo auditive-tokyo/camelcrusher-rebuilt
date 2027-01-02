@@ -51,7 +51,7 @@ struct ModernProcessingControls {
   float filter_cutoff_hz = 16000.0F;
   float filter_resonance = 0.0F;
 
-  // Compressor amount, capped at 0.99 (input gain up to 100x).
+  // Compressor amount, 0.99 * knob (input gain up to 100x).
   float compressor_amount = 0.0F;
 
   float wet_mix = 1.0F;
